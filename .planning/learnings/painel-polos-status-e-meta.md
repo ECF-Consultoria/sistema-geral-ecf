@@ -899,3 +899,32 @@ Quatro coisas não se deduzem do código:
   equipamento de escritório...), porque foi o que ela escreveu. Restringir é trocar a lista em
   `Configuracao` `polo_meta_categorias` (ids por vírgula, raiz ou subcategoria) e rodar o warm
   do mês. Não precisa de deploy.
+
+---
+
+## 22. O mês passado sumia do seletor na virada — porque o CSV da Comercial parou (01/12/2026)
+
+Queixa de 01/12: "o mês vira, os M avançam, e o fechamento do mês passado não aparece". O
+seletor ia de Dezembro/2026 direto para Outubro/2026. O `SFTP_ECF_COMERCIO_POLOS_MENSAL.csv`
+do ECF Drive tinha `downloadedAt` de 28/10/2026 e nenhuma linha de 202611. Durante novembro, o mês
+só aparecia por ser o corrente (injeção do `listarMeses`). Quando dezembro virou o corrente,
+novembro saiu da lista. Quatro coisas não se deduzem do código:
+
+- **O eixo de meses não depende mais do CSV para o passado recente.** Todo mês entre o último
+  do CSV e o corrente entra FECHADO, e o mês passado entra sempre, mesmo sem CSV. O fechamento
+  não precisa do CSV: o roster vem da foto congelada (§20) e o faturamento vem do snapshot da Adman.
+- **A coorte M1 (M1/M0) passou a ser congelada.** Mês fechado tirava o M1 do CSV
+  (`MESES_NO_PROGRAMA = 0`); sem CSV, novembro fechava com zero M1 e o total por fase ficava
+  sem ~11%. `polos_roster_snapshots` agora guarda M1/M0 também. **Quem ler a tabela como "ativos"
+  filtra por `PoloRosterSnapshot::FASES_ATIVAS`**, senão o M1 entra na meta. Mês com coorte
+  congelada usa a foto; mês sem ela (até outubro) continua no CSV. Novembro foi completado com
+  `polos:congelar-roster --mes=202611 --do-log --fases=M1,M0 --apply`. O `--fases` grava só
+  essas fases e não muda a linha de quem já está no mês em outra fase, porque a foto manda.
+- **O último dia do mês não entrava no faturamento.** A Adman é D-1: a última passada do mês
+  (dia 30, 13h) ia até o dia 29. Agora o `polos:warm` dos dias 1 e 2 refaz o mês que fechou ANTES
+  do corrente, com ~50 min a mais nesses dias. Para mês passado, o job aquece também o roster
+  congelado DO MÊS (`SyncPolosFaturamentoJob::custsDoMes`). Na virada, o M4 vira Encerrado e
+  sai do cadastro ao vivo, mas o fechamento ainda conta com ele.
+- **O CSV parado é problema da origem, não do Admin.** Localidade e o fallback do roster
+  antigo ainda vêm dele. Se a Comercial voltar a publicar, os meses do CSV aparecem
+  normalmente. Se não voltar, nada no fechamento depende dele daqui em diante.

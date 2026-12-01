@@ -23,6 +23,16 @@ class PoloRosterSnapshot extends Model
     /** Fases que contam como "ativo" na meta de faturamento (D-16). */
     public const FASES_ATIVAS = ['M2', 'M3', 'M4', 'Fechamento'];
 
+    /**
+     * Coorte M1 (onboarding, D-16: M1 + M0) — fora da meta, mas parte do fechamento do mês
+     * (card M1 e faturamento por fase). Congelada desde 01/12/2026; antes o mês fechado só
+     * a tinha pelo CSV da Comercial. Quem lê os ativos filtra por FASES_ATIVAS.
+     */
+    public const FASES_COORTE_M1 = ['M1', 'M0'];
+
+    /** Tudo o que o congelamento grava. */
+    public const FASES_CONGELADAS = [...self::FASES_ATIVAS, ...self::FASES_COORTE_M1];
+
     /** Congelado a partir do cadastro ao vivo (mês corrente). */
     public const ORIGEM_VIVO = 'vivo';
 

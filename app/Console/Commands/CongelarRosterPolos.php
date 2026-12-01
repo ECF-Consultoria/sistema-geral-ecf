@@ -33,6 +33,11 @@ use Illuminate\Support\Facades\DB;
  * (aconteceu em 30/09/2026), entra na foto do mês que está acabando. O conserto é
  * regravar o mês a partir de um backup ou do log — ver learnings painel-polos §20.
  *
+ * Desde 01/12/2026 a foto inclui a coorte M1 (M1/M0), fora da meta: o mês fechado a lia
+ * do CSV da Comercial, que parou em 28/10 — novembro fechava sem nenhuma M1. Para completar
+ * um mês já congelado só com ela, sem mexer nos ativos:
+ *   php artisan polos:congelar-roster --mes=202611 --do-log --fases=M1,M0 --apply
+ *
  * Dry-run por padrão: sem --apply só mostra o que gravaria.
  */
 class CongelarRosterPolos extends Command
@@ -40,6 +45,7 @@ class CongelarRosterPolos extends Command
     protected $signature = 'polos:congelar-roster
         {--mes= : Mês YYYYMM (padrão: corrente)}
         {--do-log : Reconstrói o roster do mês desfazendo o activity_log (backfill de mês passado)}
+        {--fases= : Só estas fases, separadas por vírgula (ex: M1,M0); as demais linhas do mês ficam intactas}
         {--apply : Grava de fato (padrão é dry-run)}';
 
     protected $description = 'Congela o roster (quem estava ativo e em que fase) dos polos de um mês';
@@ -73,10 +79,33 @@ class CongelarRosterPolos extends Command
             return self::FAILURE;
         }
 
+        // --fases: grava só parte do mês sem tocar no resto. Feito para completar com a coorte
+        // M1 (M1,M0) um mês cujos ativos já têm a foto do último dia (novembro/2026).
+        $fases    = PoloRosterSnapshot::FASES_CONGELADAS;
+        $restrito = false;
+        if ($this->option('fases') !== null) {
+            $pedidas  = array_values(array_filter(array_map('trim', explode(',', (string) $this->option('fases')))));
+            $invalida = array_diff($pedidas, PoloRosterSnapshot::FASES_CONGELADAS);
+            if ($pedidas === [] || $invalida !== []) {
+                $this->error('Fase inválida em --fases. Use: ' . implode(',', PoloRosterSnapshot::FASES_CONGELADAS) . '.');
+
+                return self::FAILURE;
+            }
+            $fases    = $pedidas;
+            $restrito = true;
+        }
+
         [$roster, $origem] = $doLog ? $this->rosterPeloLog($mes) : $this->rosterAoVivo();
+        $roster = array_values(array_filter($roster, fn ($e) => in_array($e['fase'], $fases, true)));
+
+        if ($restrito) {
+            // Empresa que já está no mês em outra fase não muda de linha: a foto manda.
+            $outras = PoloRosterSnapshot::where('mes', $mes)->whereNotIn('fase', $fases)->pluck('cust_id')->flip();
+            $roster = array_values(array_filter($roster, fn ($e) => ! $outras->has($e['cust_id'])));
+        }
 
         if (empty($roster)) {
-            $this->warn("Nenhuma empresa ativa encontrada para {$mes} — nada a congelar.");
+            $this->warn("Nenhuma empresa encontrada para {$mes} — nada a congelar.");
 
             return self::SUCCESS;
         }
@@ -88,7 +117,7 @@ class CongelarRosterPolos extends Command
         ksort($porFase);
 
         $this->info(sprintf(
-            '%s roster de %s (origem: %s) — %d ativos',
+            '%s roster de %s (origem: %s) — %d empresas',
             $apply ? 'Congelando' : '[DRY-RUN] Congelaria',
             $mes,
             $origem,
@@ -96,9 +125,12 @@ class CongelarRosterPolos extends Command
         ));
         $this->line('   ' . collect($porFase)->map(fn ($n, $f) => "{$f}={$n}")->implode('  '));
 
-        // Quem está no snapshot do mês e saiu do roster: sai também da foto.
+        // Quem está no snapshot do mês e saiu do roster: sai também da foto. Com --fases, só
+        // dentro das fases pedidas.
         $custs   = array_column($roster, 'cust_id');
-        $sairam  = PoloRosterSnapshot::where('mes', $mes)->whereNotIn('cust_id', $custs)->count();
+        $daFoto  = fn () => PoloRosterSnapshot::where('mes', $mes)
+            ->when($restrito, fn ($q) => $q->whereIn('fase', $fases));
+        $sairam  = $daFoto()->whereNotIn('cust_id', $custs)->count();
         if ($sairam > 0) {
             $this->line(sprintf('   %s %d empresa(s) que saíram do roster desde a última gravação',
                 $apply ? 'Removendo' : 'Removeria', $sairam));
@@ -111,8 +143,8 @@ class CongelarRosterPolos extends Command
         }
 
         $agora = now();
-        DB::transaction(function () use ($roster, $custs, $mes, $origem, $agora) {
-            PoloRosterSnapshot::where('mes', $mes)->whereNotIn('cust_id', $custs)->delete();
+        DB::transaction(function () use ($roster, $custs, $mes, $origem, $agora, $daFoto) {
+            $daFoto()->whereNotIn('cust_id', $custs)->delete();
 
             foreach ($roster as $e) {
                 PoloRosterSnapshot::updateOrCreate(
@@ -144,10 +176,11 @@ class CongelarRosterPolos extends Command
      */
     private function rosterAoVivo(): array
     {
-        $roster = MlbEmpresa::whereIn('fase', PoloRosterSnapshot::FASES_ATIVAS)
+        $roster = MlbEmpresa::whereIn('fase', PoloRosterSnapshot::FASES_CONGELADAS)
             ->where('projeto', 'POLOS')
             ->whereNull('arquivado_em')
             ->get(['id', 'nome', 'cust_id', 'polo', 'fase', 'problema', 'problema_desconsidera_meta', 'ads_desligado'])
+            ->sortBy(fn ($e) => $this->prioridade((string) $e->fase)) // cust repetido: a fase da meta vence
             ->map(fn ($e) => [
                 'id'       => $e->id,
                 'cust_id'  => CustId::normaliza((string) $e->cust_id),
@@ -219,12 +252,17 @@ class CongelarRosterPolos extends Command
             if (($e['projeto'] ?? null) !== 'POLOS' || ! empty($e['arquivado_em'])) {
                 continue;
             }
-            if (! in_array($e['fase'] ?? '', PoloRosterSnapshot::FASES_ATIVAS, true)) {
+            if (! in_array($e['fase'] ?? '', PoloRosterSnapshot::FASES_CONGELADAS, true)) {
                 continue;
             }
 
             $cust = CustId::normaliza((string) ($e['cust_id'] ?? ''));
-            if ($cust === '' || isset($roster[$cust])) {
+            if ($cust === '') {
+                continue;
+            }
+            // Cust repetido: fica a primeira linha, salvo se esta for da meta e aquela não.
+            if (isset($roster[$cust])
+                && $this->prioridade((string) $e['fase']) >= $this->prioridade($roster[$cust]['fase'])) {
                 continue;
             }
 
@@ -241,5 +279,11 @@ class CongelarRosterPolos extends Command
         }
 
         return [array_values($roster), PoloRosterSnapshot::ORIGEM_LOG];
+    }
+
+    /** 0 = fase da meta (M2–M4, Fechamento); 1 = coorte M1. Menor vence no cust repetido. */
+    private function prioridade(string $fase): int
+    {
+        return in_array($fase, PoloRosterSnapshot::FASES_ATIVAS, true) ? 0 : 1;
     }
 }

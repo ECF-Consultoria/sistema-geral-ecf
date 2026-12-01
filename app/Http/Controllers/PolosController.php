@@ -2496,6 +2496,23 @@ class PolosController extends Controller
                     'ads_desligado' => $e->ads_desligado === null ? null : (bool) $e->ads_desligado,
                 ];
             }
+        } elseif (($congelada = $this->coorteM1Congelada($mesSel)) !== null) {
+            // Mês fechado com a coorte congelada: só M1, como o ramo ao vivo acima.
+            foreach ($congelada->where('fase', 'M1') as $r) {
+                $id = (string) $r->cust_id;
+                if (isset($roster[$id]) || isset($naMeta[$id])) {
+                    continue;
+                }
+                $nome = trim((string) $r->nome);
+                $roster[$id] = [
+                    'id'            => $r->mlb_empresa_id,
+                    'nome'          => $nome !== '' ? $nome : "Empresa {$id}",
+                    'polo'          => trim((string) $r->polo),
+                    'problema'      => (bool) $r->problema,
+                    'problema_nota' => null, // texto livre de hoje; não descreve o mês congelado
+                    'ads_desligado' => $r->ads_desligado,
+                ];
+            }
         } else {
             $curadas = MlbEmpresa::where('projeto', 'POLOS')
                 ->pluck('cust_id')
@@ -2986,7 +3003,20 @@ class PolosController extends Controller
         // parcial para ele aparecer de imediato, alimentado pela Adman, sem esperar o CSV.
         // (Ativos vêm do MlbEmpresa ao vivo no ramo parcial; localidade fica vazia até o
         //  CSV do mês chegar — degradação apenas cosmética.)
+        $ultimoDoCsv = $mapa === [] ? null : (string) max(array_keys($mapa));
         $mapa[$corrente] = true; // corrente é sempre parcial (ainda enchendo)
+
+        // E os meses entre o último do CSV e o corrente entram FECHADOS. Pela regra acima,
+        // um mês só aparecia enquanto era o corrente: o CSV da Comercial parou em 28/10/2026
+        // sem nenhuma linha de novembro, e na virada de 01/12 novembro sumiu do seletor —
+        // de Dezembro pulava para Outubro. O fechamento não depende do CSV: roster congelado
+        // (polos:congelar-roster, foto do último dia) e faturamento da Adman (snapshot).
+        // O mês passado entra sempre, mesmo sem CSV nenhum.
+        $m = now()->startOfMonth()->subMonthNoOverflow();
+        do {
+            $mapa[$m->format('Ym')] ??= false;
+            $m->subMonthNoOverflow();
+        } while ($ultimoDoCsv !== null && $m->format('Ym') > $ultimoDoCsv);
 
         krsort($mapa); // desc → mês mais recente primeiro
 
@@ -3065,7 +3095,10 @@ class PolosController extends Controller
         // o mês em vez de inferi-lo. Gravado por `polos:congelar-roster` (diário no mês
         // corrente; --do-log no backfill). Mês sem snapshot cai na reconstrução do CSV
         // abaixo, que continua valendo para o histórico antigo.
-        $congelado = PoloRosterSnapshot::where('mes', $mesSel)->get();
+        // Desde 01/12/2026 o congelado também guarda a coorte M1 (M1/M0) — fora da meta.
+        $congelado = PoloRosterSnapshot::where('mes', $mesSel)
+            ->whereIn('fase', PoloRosterSnapshot::FASES_ATIVAS)
+            ->get();
         if ($congelado->isNotEmpty()) {
             return $congelado->map(fn ($r) => $r->paraAtivo())->all();
         }
@@ -3130,6 +3163,23 @@ class PolosController extends Controller
     }
 
     /**
+     * Coorte M1 (M1/M0) congelada do mês fechado, ou null quando o mês não a tem — aí a
+     * coorte sai do CSV. O congelamento passou a gravá-la em 01/12/2026: com o CSV da
+     * Comercial parado desde 28/10, novembro fechava sem nenhuma empresa M1.
+     *
+     * @return \Illuminate\Support\Collection<int, PoloRosterSnapshot>|null
+     */
+    private function coorteM1Congelada(string $mes): ?\Illuminate\Support\Collection
+    {
+        $linhas = PoloRosterSnapshot::where('mes', $mes)
+            ->whereIn('fase', PoloRosterSnapshot::FASES_COORTE_M1)
+            ->orderBy('id')
+            ->get();
+
+        return $linhas->isEmpty() ? null : $linhas->toBase();
+    }
+
+    /**
      * Coorte de empresas M1 (onboarding, MESES_NO_PROGRAMA=0) do mês — FORA da meta
      * de faturamento (D-01 exclui M1 dos ativos). Visão própria com status binário:
      * "faturando" (TGMV_LC > 0) vs "não".
@@ -3168,8 +3218,18 @@ class PolosController extends Controller
                 // `fase` separa M1 de M0 no faturamento por fase (M0 fica fora do total M1–M4).
                 $roster[$id] = ['nome' => $nome !== '' ? $nome : "Empresa {$id}", 'polo' => trim((string) $e->polo), 'fase' => (string) $e->fase];
             }
+        } elseif (($congelada = $this->coorteM1Congelada($mesSel)) !== null) {
+            // Mês fechado com a coorte M1 congelada: a foto do último dia, como os ativos.
+            foreach ($congelada as $r) {
+                $nome = trim((string) $r->nome);
+                $roster[(string) $r->cust_id] = [
+                    'nome' => $nome !== '' ? $nome : "Empresa {$r->cust_id}",
+                    'polo' => trim((string) $r->polo),
+                    'fase' => (string) $r->fase,
+                ];
+            }
         } else {
-            // Mês fechado: reconstrói pelo CSV (MESES_NO_PROGRAMA = 0 → M1).
+            // Mês fechado sem coorte congelada: reconstrói pelo CSV (MESES_NO_PROGRAMA = 0 → M1).
             foreach ($linhasMes as $row) {
                 $meses = (int) ($row['MESES_NO_PROGRAMA'] ?? $row['meses_no_programa'] ?? -1);
                 if ($meses !== 0) {

@@ -4,6 +4,7 @@ namespace App\Jobs;
 
 use App\Models\MlbEmpresa;
 use App\Models\PoloFaturamentoSnapshot;
+use App\Models\PoloRosterSnapshot;
 use App\Services\AdmanService;
 use App\Services\MlCategoriaService;
 use App\Services\Polos\AdsCampanhasPolos;
@@ -86,6 +87,41 @@ class SyncPolosFaturamentoJob implements ShouldQueue
         }
     }
 
+    /**
+     * Quem o sync de `$mes` aquece (cust_id normalizados, sem repetição).
+     *
+     * Base: M1–M4 do cadastro ao vivo. Inclui M1 (onboarding): o /polos lê o faturamento de
+     * M1 também da Adman, e desde 27/10/2026 também o ADS (o /polos/empresas lista M1).
+     *
+     * Mês passado soma o roster congelado DELE (M1–M4): a virada de fases tira os M4 do
+     * cadastro ao vivo (viram Encerrado), mas o fechamento do mês ainda conta com eles. Sem
+     * isso o refazer do mês que fechou (dias 1–2, polos:warm) deixava o último dia de fora
+     * justamente para quem estava em M4.
+     *
+     * @return \Illuminate\Support\Collection<int, string>
+     */
+    public static function custsDoMes(string $mes): \Illuminate\Support\Collection
+    {
+        $fases = ['M1', 'M2', 'M3', 'M4'];
+
+        $custs = MlbEmpresa::whereIn('fase', $fases)
+            ->where('projeto', 'POLOS')
+            ->whereNull('arquivado_em') // não aquece cache de empresas arquivadas
+            ->pluck('cust_id');
+
+        if ($mes < now()->format('Ym')) {
+            $custs = $custs->merge(
+                PoloRosterSnapshot::where('mes', $mes)->whereIn('fase', $fases)->pluck('cust_id'),
+            );
+        }
+
+        return $custs
+            ->map(fn ($c) => CustId::normaliza((string) $c))
+            ->filter(fn ($c) => $c !== '')
+            ->unique()
+            ->values();
+    }
+
     private function processar(AdmanService $adman, MlCategoriaService $categoria): void
     {
         // Default: mês corrente (usado pelo warm agendado, que roda todo dia).
@@ -98,16 +134,7 @@ class SyncPolosFaturamentoJob implements ShouldQueue
         // derivado de $de ('YYYY-MM-01') — chave do snapshot durável.
         $mes = substr(str_replace('-', '', $de), 0, 6);
 
-        // Inclui M1 (onboarding): o /polos lê o faturamento de M1 também da Adman, e desde
-        // 27/10/2026 também o ADS (o /polos/empresas lista M1 para ver quem já gasta).
-        $empresas = MlbEmpresa::whereIn('fase', ['M1', 'M2', 'M3', 'M4'])
-            ->where('projeto', 'POLOS')
-            ->whereNull('arquivado_em') // não aquece cache de empresas arquivadas
-            ->get(['cust_id', 'fase'])
-            ->map(fn ($e) => ['cust' => CustId::normaliza((string) $e->cust_id), 'fase' => (string) $e->fase])
-            ->filter(fn ($e) => $e['cust'] !== '')
-            ->unique('cust')
-            ->values();
+        $empresas = self::custsDoMes($mes)->map(fn ($c) => ['cust' => $c]);
 
         if ($empresas->isEmpty()) {
             Log::info('[Polos] Sync: nenhum polo ativo (M1–M4) para aquecer.');

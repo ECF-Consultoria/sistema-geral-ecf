@@ -3,9 +3,7 @@
 namespace App\Console\Commands;
 
 use App\Jobs\SyncPolosFaturamentoJob;
-use App\Models\MlbEmpresa;
 use App\Models\PoloFaturamentoSnapshot;
-use App\Support\CustId;
 use Illuminate\Console\Command;
 
 /**
@@ -14,7 +12,7 @@ use Illuminate\Console\Command;
  * fora da fila, porque na `default` o job esperava horas e o teto de 25 min do worker
  * cortava metade do roster. Também serve à mão, no localhost ou na VPS.
  *
- *   php artisan polos:warm            → mês corrente
+ *   php artisan polos:warm            → mês corrente (dias 1–2: antes, o mês que fechou)
  *   php artisan polos:warm --mes=202606
  *
  * O resumo do fim vem de RECONSULTA ao banco (snapshots gravados desde o início), não do
@@ -30,14 +28,30 @@ class WarmPolosFaturamento extends Command
     public function handle(): int
     {
         $mes = (string) $this->option('mes');
-        $de  = null;
-        $ate = null;
         if (preg_match('/^\d{6}$/', $mes)) {
-            $de  = substr($mes, 0, 4) . '-' . substr($mes, 4, 2) . '-01';
-            $ate = date('Y-m-t', strtotime($de));
-        } else {
-            $mes = now()->format('Ym');
+            $this->aquecer($mes);
+
+            return self::SUCCESS;
         }
+
+        // Dias 1 e 2: refaz também o mês que acabou de fechar, ANTES do corrente. O dado da
+        // Adman é D-1, então a última passada do mês (dia 30/31, 13h) só ia até o penúltimo
+        // dia — o fechamento ficava sem o último dia de venda. O dia 2 é a segunda chance se
+        // o dia 1 falhar. São ~50 min a mais nesses dois dias (cabe no withoutOverlapping(180)).
+        if (now()->day <= 2) {
+            $this->aquecer(now()->startOfMonth()->subMonthNoOverflow()->format('Ym'));
+        }
+
+        $this->aquecer(now()->format('Ym'), corrente: true);
+
+        return self::SUCCESS;
+    }
+
+    private function aquecer(string $mes, bool $corrente = false): void
+    {
+        // Mês corrente vai sem datas: o job usa o mês de hoje (e só nele lê o status do ADS).
+        $de  = $corrente ? null : substr($mes, 0, 4) . '-' . substr($mes, 4, 2) . '-01';
+        $ate = $de === null ? null : date('Y-m-t', strtotime($de));
 
         $inicio = now();
         $this->line("[{$inicio->format('Y-m-d H:i')}] polos:warm {$mes} — iniciando (~11s por empresa).");
@@ -45,14 +59,7 @@ class WarmPolosFaturamento extends Command
         // orcamento: null → varre o roster inteiro (só é seguro fora do worker de fila).
         SyncPolosFaturamentoJob::dispatchSync($de, $ate, null);
 
-        $roster = MlbEmpresa::whereIn('fase', ['M1', 'M2', 'M3', 'M4'])
-            ->where('projeto', 'POLOS')
-            ->whereNull('arquivado_em')
-            ->pluck('cust_id')
-            ->map(fn ($c) => CustId::normaliza((string) $c))
-            ->filter(fn ($c) => $c !== '')
-            ->unique()
-            ->values();
+        $roster = SyncPolosFaturamentoJob::custsDoMes($mes);
 
         $atualizados = PoloFaturamentoSnapshot::where('mes', $mes)
             ->where('synced_at', '>=', $inicio)
@@ -69,7 +76,5 @@ class WarmPolosFaturamento extends Command
             $this->line('  Sem atualizar (Adman recusou ou falhou): ' . $faltaram->take(30)->implode(', ')
                 . ($faltaram->count() > 30 ? ' …' : ''));
         }
-
-        return self::SUCCESS;
     }
 }
