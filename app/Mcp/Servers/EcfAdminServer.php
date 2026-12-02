@@ -3,6 +3,7 @@
 namespace App\Mcp\Servers;
 
 use App\Mcp\Tools\AbrirTicketTool;
+use App\Mcp\Tools\AdmanTool;
 use App\Mcp\Tools\AlertasEstrategicosTool;
 use App\Mcp\Tools\AtuarNoTicketTool;
 use App\Mcp\Tools\DemandasDevTool;
@@ -44,7 +45,7 @@ use Laravel\Mcp\Server\Attributes\Version;
  * {@see \App\Mcp\Tools\FerramentaDeEscrita}.
  */
 #[Name('ECF Admin')]
-#[Version('1.2.0')]
+#[Version('1.3.0')]
 #[Instructions(<<<'MD'
 Servidor do ECF Admin, o sistema interno da ECF Consultoria (consultoria de e-commerce em Mercado Livre). Cada ferramenta de leitura devolve os mesmos números da tela correspondente do Admin, e cada ferramenta de gravação usa o mesmo formulário da tela — sempre com o recorte e as permissões de quem conectou: o que a pessoa não vê ou não pode fazer no Admin, ela também não vê nem faz aqui.
 
@@ -58,6 +59,7 @@ Ferramentas e telas:
 - painel_executivo → /painel-executivo (carteira inteira no ECF Drive, só admin)
 - ler_ticket → tickets do time de desenvolvimento: a lista (equipe dev: a caixa da equipe; demais: os que a pessoa abriu) e o detalhe com descrição, mensagens e os prints anexados
 - shopee → lojas com Shopee conectada, AO VIVO na API da Shopee: produtos (estoque, vendas, visualizações), pedidos, funil pedido feito × pago e recompra, repasse e taxas, carteira, devoluções, avaliações, saúde da conta, promoções, ADS e qualquer outro endpoint de leitura. O funil de tráfego do Seller Centre (visitantes, rejeição, carrinho, conversão) não existe na API.
+- adman → dados da Adman das contas que a pessoa vê (Performance e Polos): "guardado" é o que o Admin já gravou por dia; os demais são AO VIVO na Adman, inclusive o que o Admin não guarda (anúncios, curva ABC com margem, histórico de campanha, estoque, reputação, comparação com o mercado). Só leitura.
 - listar_telas + ler_tela → QUALQUER outra tela do Admin (NPS, contratos, onboarding, painel dos Polos, detalhe de empresa, dashboard, desempenho, metas, comercial, MLB, agenda, tickets...). Prefira as ferramentas específicas quando elas respondem a pergunta; para o resto, ache a tela com listar_telas e abra com ler_tela — primeiro sem "campo" (resumo), depois com o "campo" que interessa.
 
 Cada fonte conta empresas de um universo diferente: o Cadastro (/companies) conta só Performance sem Polos; o Painel Executivo conta todos os sellers da carteira no ECF Drive, inclusive Polos. Não compare esses totais como se fossem o mesmo número. Diga ao usuário de qual tela o número veio.
@@ -94,6 +96,7 @@ class EcfAdminServer extends Server
         LerTelaTool::class,
         LerTicketTool::class,
         ShopeeTool::class,
+        AdmanTool::class,
         // Gravação
         AbrirTicketTool::class,
         AtuarNoTicketTool::class,

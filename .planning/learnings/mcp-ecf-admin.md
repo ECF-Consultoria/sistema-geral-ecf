@@ -331,3 +331,29 @@ Código em `app/Mcp/Shopee/` (`LeitorShopee` = um método por dado;
   …)`: o cast `date` grava `2026-10-13 00:00:00`, que é maior que
   `'2026-10-13'`. No MariaDB a coluna é DATE e não perde. O dashboard usa a
   mesma consulta. Nos testes, termine o período um dia depois.
+
+## 13. Ferramenta `adman`: o guardado e o ao vivo (02/12/2026)
+Pedido do usuário: quem usa o MCP puxar os dados da Adman que estão no sistema
+e os que não estão. Código em `app/Mcp/Adman/LeitorAdman.php` e
+`app/Mcp/Tools/AdmanTool.php`; só leitura.
+- **`guardado` e `contas` leem o banco; o resto vai ao vivo** pela API MCP da
+  Adman (`AdmanMcpService::call`), numa lista fixa de ferramentas `get_*`. As
+  de escrita da Adman (orçamento, status, ROAS, mover anúncio, custos, aceitar
+  alerta) ficam fora.
+- **Recorte de conta:** Performance = a consulta de `/companies`
+  (`EmpresasVisiveisService`) mais as empresas em que a pessoa está vinculada;
+  Polos = `mlb.faturamento_polos` (não `mlb.projetos`, que não vê dinheiro).
+  Agência inteira e conta fora do Admin: só admin.
+- **Duas chaves:** conta dos Polos só responde pela `ADMAN_POLOS_API_KEY`; a
+  escolha é `AdmanService::contaEstaNaChavePolos()`, e `call()` ganhou um
+  terceiro argumento para a chave.
+- **Cota:** o `call()` já passa pelo balde `adman-api` (8/min para tudo). A
+  resposta fica 30 min em cache, igual para todos (o recorte é conferido antes).
+- **Medido em 02/12/2026** (chave de Performance, fora da VPS): 0,5 a 6 s por
+  consulta; `get_agency_cpp_metrics` 31 s; `get_account_reputation` deu 404
+  na conta testada. A Adman manda o JSON duas vezes (`structuredContent` e
+  texto), e 25 anúncios dão ~60 KB: por isso 20 por página e métrica toda
+  zerada vira `0`.
+- `get_category_benchmark` e `get_opportunity_benchmark` querem `custId`
+  NÚMERO; as demais, texto.
+- Ferramenta nova só aparece desconectando e reconectando o conector (§11).

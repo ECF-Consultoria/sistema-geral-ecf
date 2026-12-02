@@ -151,7 +151,7 @@ class CopiarMlbsTest extends TestCase
         // Subclasse anônima que substitui `call()` para não fazer HTTP real,
         // mas mantém todo o código de Cache::lock e Cache::remember original.
         $service = new class extends AdmanMcpService {
-            public function call(string $toolName, array $arguments): array
+            public function call(string $toolName, array $arguments, ?string $apiKey = null): array
             {
                 // Resposta mínima válida para a paginação encerrar em 1 página.
                 return [

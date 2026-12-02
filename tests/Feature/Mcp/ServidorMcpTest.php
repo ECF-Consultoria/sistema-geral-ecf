@@ -113,10 +113,11 @@ class ServidorMcpTest extends TestCase
         'salvar_demanda',
     ];
 
-    public function test_admin_ve_as_dezessete_ferramentas(): void
+    public function test_admin_ve_as_dezoito_ferramentas(): void
     {
         $this->assertSame([
             'abrir_ticket',
+            'adman',
             'alertas_estrategicos',
             'atuar_no_ticket',
             'demandas_dev',
@@ -163,7 +164,7 @@ class ServidorMcpTest extends TestCase
         $lista       = $this->rpc($this->admin(), 'tools/list')->assertOk();
         $ferramentas = $lista->json('result.tools');
 
-        $this->assertCount(17, $ferramentas);
+        $this->assertCount(18, $ferramentas);
         // Tudo numa página: o pacote pagina de 15 em 15 e nem todo cliente busca a 2ª.
         $this->assertNull($lista->json('result.nextCursor'));
         foreach ($ferramentas as $f) {

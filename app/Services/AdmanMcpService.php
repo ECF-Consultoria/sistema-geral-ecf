@@ -37,11 +37,12 @@ class AdmanMcpService
 
     /**
      * Executa um tools/call na MCP. Retorna o `result` desempacotado
-     * (preferindo structuredContent quando disponível).
+     * (preferindo structuredContent quando disponível). `$apiKey` troca a chave
+     * de integrador: as contas dos Polos só respondem pela chave delas.
      *
      * @throws \RuntimeException em erro de rede, 4xx/5xx, ou isError=true do MCP
      */
-    public function call(string $toolName, array $arguments): array
+    public function call(string $toolName, array $arguments, ?string $apiKey = null): array
     {
         if (!$this->isConfigured()) {
             throw new \RuntimeException('Adman MCP não configurada (services.adman_mcp.url/api_key).');
@@ -53,7 +54,8 @@ class AdmanMcpService
             'method'  => 'tools/call',
             'params'  => [
                 'name'      => $toolName,
-                'arguments' => $arguments,
+                // Objeto sempre: sem argumento, [] viraria lista e a Adman recusa.
+                'arguments' => (object) $arguments,
             ],
         ];
 
@@ -86,7 +88,7 @@ class AdmanMcpService
             // tenta evitar handshake em chamadas subsequentes da mesma
             // execução de paginação.
             $response = Http::withHeaders([
-                'integrator-api-key' => $this->apiKey,
+                'integrator-api-key' => $apiKey ?: $this->apiKey,
                 'Content-Type'       => 'application/json',
                 'Accept'             => 'application/json, text/event-stream',
             ])
