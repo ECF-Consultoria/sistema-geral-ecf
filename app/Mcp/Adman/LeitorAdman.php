@@ -48,7 +48,6 @@ class LeitorAdman
     public const CONSULTAS = [
         'conta'              => ['get_account_metrics', true, []],
         'perfil'             => ['get_account_business_profile', false, []],
-        'reputacao'          => ['get_account_reputation', false, []],
         'campanhas'          => ['get_campaigns', false, ['page' => 'pagina']],
         'campanha'           => ['get_campaign_metrics', true, ['campaignId' => '!campanha']],
         'historico_campanha' => ['get_campaign_history', true, ['campaignId' => '!campanha']],
@@ -75,7 +74,6 @@ class LeitorAdman
         'guardado'           => 'O que o Admin já guardou da Adman, por dia: faturamento, líquido, taxas, frete, custo, devolução, margem, unidades, ADS e TACoS. Com "conta": por dia e por campanha; sem "conta": total por conta.',
         'conta'              => 'AO VIVO: números da conta no período contra o anterior (faturamento, margem, ticket, investimento, ACoS, TACoS, impressões, CTR, impressões perdidas).',
         'perfil'             => 'AO VIVO: objetivo, margem declarada e dor que o cliente respondeu na Adman, e a margem antes de ADS que a Adman calcula.',
-        'reputacao'          => 'AO VIVO: reputação no Mercado Livre (termômetro, medalha, reclamações, cancelamentos, atrasos).',
         'campanhas'          => 'AO VIVO: campanhas de ADS (id, nome, status, orçamento).',
         'campanha'           => 'AO VIVO: números de uma campanha no período ("campanha" = campaignId).',
         'historico_campanha' => 'AO VIVO: o que mudou numa campanha (orçamento, ROAS, status, anúncios) em até 90 dias.',
@@ -228,7 +226,7 @@ class LeitorAdman
             'periodo'       => $this->periodoLegivel($de, $ate),
             'total'         => $this->somar($linhas),
             'atualizado_em' => $linhas->max('synced_at')?->toIso8601String(),
-            'fonte'         => 'Banco do Admin (adman_metrics), gravado pelo sync diário das 11h (até ontem). Empresa com token do Mercado Livre tem faturamento e ADS vindos do ML e só custo e margem da Adman.',
+            'fonte'         => 'Banco do Admin (adman_metrics), gravado pelo sync diário das 11h (até ontem). Empresa com token do Mercado Livre tem faturamento e ADS vindos do ML e só custo e margem da Adman. "unidades" vazio = o Admin não tem todos os dias; use o dado "conta" ao vivo.',
         ];
 
         if ($conta === null) {
@@ -285,11 +283,14 @@ class LeitorAdman
         $faturamento = $soma('revenue');
         $ads         = $soma('ad_spend');
         $margem      = $soma('contribution_margin');
+        // O sync deixa unidades vazias na maioria dos dias (3.235 de 4.006 em nov/2026):
+        // com um dia faltando, a soma seria um número errado.
+        $unidades = $linhas->isNotEmpty() && $linhas->every(fn ($m) => $m->sold_quantity !== null) ? (int) $linhas->sum('sold_quantity') : null;
 
         return [
             'faturamento'         => $faturamento,
             'faturamento_liquido' => $soma('net_billing'),
-            'unidades'            => (int) $linhas->sum('sold_quantity'),
+            'unidades'            => $unidades,
             'ads'                 => $ads,
             'tacos_pct'           => $faturamento > 0 && $ads !== null ? round($ads / $faturamento * 100, 2) : null,
             'margem'              => $margem,

@@ -351,7 +351,7 @@ e os que não estão. Código em `app/Mcp/Adman/LeitorAdman.php` e
   resposta fica 30 min em cache, igual para todos (o recorte é conferido antes).
 - **Medido em 02/12/2026** (chave de Performance, fora da VPS): 0,5 a 6 s por
   consulta; `get_agency_cpp_metrics` 31 s; `get_account_reputation` deu 404
-  na conta testada. A Adman manda o JSON duas vezes (`structuredContent` e
+  em 3 contas, nas duas chaves, por isso ficou fora da lista. A Adman manda o JSON duas vezes (`structuredContent` e
   texto), e 25 anúncios dão ~60 KB: por isso 20 por página e métrica toda
   zerada vira `0`.
 - `get_category_benchmark` e `get_opportunity_benchmark` querem `custId`

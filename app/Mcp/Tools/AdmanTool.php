@@ -25,7 +25,7 @@ use Laravel\Mcp\Server\Attributes\Title;
 #[Description(<<<'TXT'
 Dados da Adman (faturamento, margem e ADS do Mercado Livre) das contas que você pode ver: Performance e Polos. Comece com dado "contas" (sem argumentos) para ver as contas e o que cada dado traz.
 Do banco do Admin, rápido e sem gastar cota: guardado (por dia; sem "conta", total por conta).
-AO VIVO na Adman, inclusive o que o Admin não guarda: conta · perfil · reputacao · campanhas · campanha · historico_campanha · grupos · grupos_metricas · anuncios · produtos (curva ABC e margem) · categorias · estoque · bonus · mercado · oportunidades · agentes · agente_alertas · agente_mudancas. Só admin: contas_adman (contas da Adman que não estão no Admin) · agencia · gestores.
+AO VIVO na Adman, inclusive o que o Admin não guarda: conta · perfil · campanhas · campanha · historico_campanha · grupos · grupos_metricas · anuncios · produtos (curva ABC e margem) · categorias · estoque · bonus · mercado · oportunidades · agentes · agente_alertas · agente_mudancas. Só admin: contas_adman (contas da Adman que não estão no Admin) · agencia · gestores.
 Só leitura: não muda orçamento, status, ROAS nem custo. A Adman limita a cerca de 8 consultas por minuto para a ECF inteira: para muitas contas use "guardado", não repita ao vivo conta por conta.
 "conta" aceita Cust ID ou nome (ou parte). Datas AAAA-MM-DD; padrão: 30 dias até ontem (a Adman fecha o dia por volta das 10h do dia seguinte). Listas ao vivo são paginadas por "pagina", até totalPages.
 TXT)]

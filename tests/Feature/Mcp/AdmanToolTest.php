@@ -123,12 +123,19 @@ class AdmanToolTest extends TestCase
         $this->assertEquals(1500, $uma['total']['faturamento']);
         $this->assertEquals(10, $uma['total']['tacos_pct']);
         $this->assertNull($uma['total']['custo_produto'], 'custo nunca gravado não é zero');
+        $this->assertSame(4, $uma['total']['unidades']);
         $this->assertSame(['2026-10-01', '2026-10-02'], array_column($uma['por_dia'], 'dia'));
         $this->assertEquals(4, $uma['campanhas'][0]['roas']);
 
         $todas = $this->adman($this->admin(), ['dado' => 'guardado', 'de' => '2026-10-01', 'ate' => '2026-10-02']);
         $this->assertSame(['Loja B', 'Loja A'], array_column($todas['por_conta'], 'conta'));
         $this->assertEquals(4500, $todas['total']['faturamento']);
+
+        // Um dia sem unidades: a soma seria errada, então vem vazia.
+        AdmanMetric::where('company_id', $a->id)->where('revenue', 500)->update(['sold_quantity' => null]);
+        $uma = $this->adman($this->admin(), ['dado' => 'guardado', 'conta' => '111001', 'de' => '2026-10-01', 'ate' => '2026-10-02']);
+        $this->assertNull($uma['total']['unidades']);
+        $this->assertSame([2, null], array_column($uma['por_dia'], 'unidades'));
 
         $this->polo('Polo Um', '555001');
         $this->assertStringContainsString('ao vivo', $this->erroDaFerramenta($this->admin(), 'adman', ['dado' => 'guardado', 'conta' => '555001']));
