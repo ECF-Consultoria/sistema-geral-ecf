@@ -142,13 +142,14 @@ class ServidorMcpTest extends TestCase
         // Consultor sem nenhuma permissão de setor: o PPA (a tela /ppa só
         // exige login), os alertas (rota role:admin,consultor,mentor), os
         // tickets (qualquer logado, com o módulo liberado), a Shopee (a tela
-        // /dashboard/shopee só exige login) e as genéricas —
+        // /dashboard/shopee só exige login), a Adman (conta sem cadastro no Admin
+        // é de qualquer um com o MCP, 03/12/2026) e as genéricas —
         // que abrem e enviam só o que o perfil dele abre e envia. Demanda dev
         // não: cadastrar é de admin e o diário é de quem tem demanda.
         $consultor = User::factory()->create(['role' => 'consultor', 'active' => true]);
 
         $this->assertSame(
-            ['abrir_ticket', 'alertas_estrategicos', 'atuar_no_ticket', 'enviar_formulario', 'ler_tela', 'ler_ticket', 'listar_acoes', 'listar_telas', 'ppa', 'shopee'],
+            ['abrir_ticket', 'adman', 'alertas_estrategicos', 'atuar_no_ticket', 'enviar_formulario', 'ler_tela', 'ler_ticket', 'listar_acoes', 'listar_telas', 'ppa', 'shopee'],
             $this->ferramentasVisiveis($consultor)
         );
 

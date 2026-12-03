@@ -23,9 +23,9 @@ use Laravel\Mcp\Server\Attributes\Title;
 #[Name('adman')]
 #[Title('Dados da Adman (guardados e ao vivo)')]
 #[Description(<<<'TXT'
-Dados da Adman (faturamento, margem e ADS do Mercado Livre) das contas que você pode ver: Performance e Polos. Comece com dado "contas" (sem argumentos) para ver as contas e o que cada dado traz.
+Dados da Adman (faturamento, margem e ADS do Mercado Livre) de qualquer conta que a Adman da ECF enxerga, inclusive as que não têm cadastro no Admin. Conta cadastrada segue o recorte do Admin (carteira; Polos para quem vê o Faturamento Polos). Comece com dado "contas" (sem argumentos) para ver as suas e o que cada dado traz; para uma loja fora do Admin, passe o nome ou o Cust ID direto em "conta".
 Do banco do Admin, rápido e sem gastar cota: guardado (por dia; sem "conta", total por conta).
-AO VIVO na Adman, inclusive o que o Admin não guarda: conta · perfil · campanhas · campanha · historico_campanha · grupos · grupos_metricas · anuncios · produtos (curva ABC e margem) · categorias · estoque · bonus · mercado · oportunidades · agentes · agente_alertas · agente_mudancas. Só admin: contas_adman (contas da Adman que não estão no Admin) · agencia · gestores.
+AO VIVO na Adman, inclusive o que o Admin não guarda: conta · perfil · campanhas · campanha · historico_campanha · grupos · grupos_metricas · anuncios · produtos (curva ABC e margem) · categorias · estoque · bonus · mercado · oportunidades · agentes · agente_alertas · agente_mudancas. contas_adman: procura contas na Adman. Só admin: agencia · gestores.
 Só leitura: não muda orçamento, status, ROAS nem custo. A Adman limita a cerca de 8 consultas por minuto para a ECF inteira: para muitas contas use "guardado", não repita ao vivo conta por conta.
 "conta" aceita Cust ID ou nome (ou parte). Datas AAAA-MM-DD; padrão: 30 dias até ontem (a Adman fecha o dia por volta das 10h do dia seguinte). Listas ao vivo são paginadas por "pagina", até totalPages.
 TXT)]
@@ -38,7 +38,10 @@ class AdmanTool extends FerramentaEcf
 
     protected function podeUsar(User $usuario): bool
     {
-        return app(LeitorAdman::class)->temAlgumaConta($usuario);
+        // Qualquer pessoa com o MCP (pedido do usuário, 03/12/2026): a conta sem
+        // cadastro no Admin não é de carteira nenhuma. O recorte de quem tem
+        // cadastro fica no LeitorAdman.
+        return true;
     }
 
     public function schema(JsonSchema $schema): array
@@ -71,7 +74,7 @@ class AdmanTool extends FerramentaEcf
             'agente' => $schema->integer()
                 ->description('agente_alertas / agente_mudancas: id do agente (vem em "agentes").'),
             'chave' => $schema->string()->enum(['performance', 'polos'])
-                ->description('contas_adman / agencia / gestores (só admin): qual carteira da Adman. Padrão: performance.'),
+                ->description('contas_adman / agencia / gestores: qual chave da Adman (performance ou polos). Padrão: performance. agencia e gestores são só de admin.'),
             'busca' => $schema->string()
                 ->description('contas / contas_adman: parte do nome, apelido ou Cust ID.'),
             'pagina' => $schema->integer()->min(1)
@@ -97,8 +100,8 @@ class AdmanTool extends FerramentaEcf
             $a[$chave] = $this->inteiro($request, $chave);
         }
 
-        if (in_array($dado, LeitorAdman::SO_ADMIN, true)) {
-            if (! $usuario->isAdmin()) {
+        if ($dado === 'contas_adman' || in_array($dado, LeitorAdman::SO_ADMIN, true)) {
+            if ($dado !== 'contas_adman' && ! $usuario->isAdmin()) {
                 throw new ErroDaFerramenta('O dado "'.$dado.'" mostra a agência inteira e é só de admin.');
             }
 

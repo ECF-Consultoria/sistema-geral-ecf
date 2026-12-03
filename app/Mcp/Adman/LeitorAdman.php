@@ -15,6 +15,7 @@ use App\Support\Permissions;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
 
 /**
@@ -66,11 +67,11 @@ class LeitorAdman
     ];
 
     /** Dados da agência inteira: só admin. */
-    public const SO_ADMIN = ['contas_adman', 'agencia', 'gestores'];
+    public const SO_ADMIN = ['agencia', 'gestores'];
 
     /** Vai na resposta de `contas`, para o Claude se orientar. */
     public const DADOS = [
-        'contas'             => 'Contas que você pode consultar (nome, cust_id, Performance ou Polos). "busca" filtra.',
+        'contas'             => 'Contas do Admin no seu recorte (nome, cust_id, Performance ou Polos). "busca" filtra. Conta sem cadastro no Admin também pode ser consultada: passe o nome ou o Cust ID em "conta", ou procure em "contas_adman".',
         'guardado'           => 'O que o Admin já guardou da Adman, por dia: faturamento, líquido, taxas, frete, custo, devolução, margem, unidades, ADS e TACoS. Com "conta": por dia e por campanha; sem "conta": total por conta.',
         'conta'              => 'AO VIVO: números da conta no período contra o anterior (faturamento, margem, ticket, investimento, ACoS, TACoS, impressões, CTR, impressões perdidas).',
         'perfil'             => 'AO VIVO: objetivo, margem declarada e dor que o cliente respondeu na Adman, e a margem antes de ADS que a Adman calcula.',
@@ -89,7 +90,7 @@ class LeitorAdman
         'agentes'            => 'AO VIVO: agentes (automações) da conta na Adman.',
         'agente_alertas'     => 'AO VIVO: sugestões pendentes de um agente ("agente" = id).',
         'agente_mudancas'    => 'AO VIVO: o que um agente já mudou no período.',
-        'contas_adman'       => 'Só admin, AO VIVO: contas que a Adman tem, inclusive as que não estão no Admin ("busca", "chave", "pagina").',
+        'contas_adman'       => 'AO VIVO: contas que a Adman enxerga, inclusive as sem cadastro no Admin ("busca", "chave" performance ou polos, "pagina"). "pode_consultar" diz se você pode puxar os dados dela.',
         'agencia'            => 'Só admin, AO VIVO: painel CPP da agência por conta no período, até 60 dias ("chave", "pagina"). Leva ~30 s.',
         'gestores'           => 'Só admin, AO VIVO: gestores e supervisores cadastrados na Adman ("chave").',
     ];
@@ -150,50 +151,120 @@ class LeitorAdman
         return $contas->sortBy('conta', SORT_NATURAL | SORT_FLAG_CASE);
     }
 
-    public function temAlgumaConta(User $usuario): bool
+    /** Cust IDs cadastrados em qualquer lugar do Admin — memo por instância. */
+    private ?array $cadastrados = null;
+
+    /**
+     * Toda conta com cadastro no Admin (empresa ativa ou não, Polos arquivada
+     * inclusive). Conta fora desta lista não é de carteira nenhuma: qualquer
+     * pessoa com o MCP consulta (pedido do usuário, 03/12/2026).
+     *
+     * @return array<string, true>
+     */
+    public function custsCadastrados(): array
     {
-        return $usuario->hasPermission(Permissions::CORE_EMPRESAS)
-            || $usuario->hasPermission(Permissions::MLB_FATURAMENTO_POLOS)
-            || $usuario->companies()->exists();
+        if ($this->cadastrados !== null) {
+            return $this->cadastrados;
+        }
+
+        $brutos = DB::table('companies')->pluck('adman_account_id')
+            ->merge(DB::table('companies')->pluck('ml_store_id'))
+            ->merge(DB::table('company_marketplaces')->where('marketplace', 'meli')->pluck('adman_id'))
+            ->merge(DB::table('company_marketplaces')->where('marketplace', 'meli')->pluck('store_id'))
+            ->merge(DB::table('mlb_empresas')->pluck('cust_id'));
+
+        $custs = [];
+        foreach ($brutos as $bruto) {
+            $cust = CustId::normaliza((string) $bruto);
+            if ($cust !== '') {
+                $custs[$cust] = true;
+            }
+        }
+
+        return $this->cadastrados = $custs;
+    }
+
+    /** A pessoa pode consultar esta conta? Admin, conta dela, ou conta sem cadastro no Admin. */
+    public function podeConsultar(User $usuario, string $cust, ?Collection $contas = null): bool
+    {
+        return $usuario->isAdmin()
+            || ($contas ?? $this->contas($usuario))->has($cust)
+            || ! isset($this->custsCadastrados()[$cust]);
     }
 
     /**
-     * Acha a conta pelo Cust ID ou por parte do nome, só entre as que o usuário
-     * alcança. Admin também consulta, pelo Cust ID, conta que não está no Admin.
+     * Acha a conta pelo Cust ID ou por parte do nome: primeiro entre as do
+     * recorte da pessoa; depois na própria Adman (as duas chaves), onde entra
+     * a conta que não tem cadastro no Admin. Conta cadastrada fora do recorte
+     * continua barrada (régua das telas), menos para admin.
      *
      * @return array<string, mixed>
      */
     public function resolverConta(User $usuario, ?string $filtro): array
     {
         if ($filtro === null) {
-            throw new ErroDaFerramenta('Informe a "conta": Cust ID ou nome (ou parte dele). O dado "contas" lista as que você pode consultar.');
+            throw new ErroDaFerramenta('Informe a "conta": Cust ID ou nome (ou parte dele). O dado "contas" lista as suas; "contas_adman" procura na Adman.');
         }
 
         $contas = $this->contas($usuario);
+        $fora   = fn (string $cust, ?string $nome) => ['conta' => $nome ?? 'conta sem cadastro no Admin', 'cust_id' => $cust, 'origem' => 'Adman (sem cadastro no Admin)', 'company_id' => null];
 
         if (ctype_digit($filtro)) {
             if ($conta = $contas->get($filtro)) {
                 return $conta;
             }
-            if ($usuario->isAdmin()) {
-                return ['conta' => 'conta fora da lista do Admin', 'cust_id' => $filtro, 'origem' => null, 'company_id' => null];
+            if ($this->podeConsultar($usuario, $filtro, $contas)) {
+                return $fora($filtro, null);
             }
+
+            throw new ErroDaFerramenta('A conta '.$filtro.' está cadastrada no Admin, mas fora do seu recorte (carteira ou Polos).');
         }
 
-        $normal  = fn (string $t) => Str::lower(Str::ascii($t));
+        $normal  = fn (?string $t) => Str::lower(Str::ascii((string) $t));
         $casam   = $contas->filter(fn (array $c) => Str::contains($normal($c['conta']), $normal($filtro)));
         $exatas  = $casam->filter(fn (array $c) => $normal($c['conta']) === $normal($filtro));
         $achadas = $exatas->count() === 1 ? $exatas : $casam;
 
-        if ($achadas->isEmpty()) {
-            throw new ErroDaFerramenta('Nenhuma conta da Adman que você pode ver casa com "'.$filtro.'". O dado "contas" lista as suas.');
-        }
         if ($achadas->count() > 1) {
             throw new ErroDaFerramenta('Mais de uma conta casa com "'.$filtro.'": '
                 .$achadas->take(5)->map(fn (array $c) => $c['conta'].' ('.$c['cust_id'].')')->implode('; ').'. Repita com o Cust ID.');
         }
+        if ($achadas->count() === 1) {
+            return $achadas->first();
+        }
 
-        return $achadas->first();
+        // Não está no recorte: procura na Adman, pelo nome (nickname/apelido).
+        $naAdman = collect();
+        foreach ([false, true] as $chavePolos) {
+            if ($chavePolos && ! $this->adman->temChavePolos()) {
+                continue;
+            }
+            foreach ($this->chamar('get_accounts', ['marketplace' => 'meli', 'page' => 1, 'filter' => $filtro], $chavePolos)['accounts'] ?? [] as $c) {
+                $cust = CustId::normaliza((string) ($c['custId'] ?? ''));
+                if ($cust !== '') {
+                    $naAdman[$cust] = ['cust' => $cust, 'nome' => ($c['alias'] ?? null) ?: ($c['nickName'] ?? null), 'nick' => $c['nickName'] ?? null];
+                }
+            }
+        }
+
+        $liberadas = $naAdman->filter(fn (array $c) => $this->podeConsultar($usuario, $c['cust'], $contas));
+        $exatas    = $liberadas->filter(fn (array $c) => $normal($c['nick']) === $normal($filtro) || $normal($c['nome']) === $normal($filtro));
+        $liberadas = $exatas->count() === 1 ? $exatas : $liberadas;
+
+        if ($liberadas->count() === 1) {
+            $c = $liberadas->first();
+
+            return $contas->get($c['cust']) ?? $fora($c['cust'], $c['nome']);
+        }
+        if ($liberadas->count() > 1) {
+            throw new ErroDaFerramenta('Mais de uma conta da Adman casa com "'.$filtro.'": '
+                .$liberadas->take(5)->map(fn (array $c) => $c['nome'].' ('.$c['cust'].')')->implode('; ').'. Repita com o Cust ID.');
+        }
+        if ($naAdman->isNotEmpty()) {
+            throw new ErroDaFerramenta('"'.$filtro.'" está cadastrada no Admin, mas fora do seu recorte (carteira ou Polos).');
+        }
+
+        throw new ErroDaFerramenta('Nenhuma conta casa com "'.$filtro.'", nem no Admin nem na Adman. Tente outra parte do nome ou o Cust ID.');
     }
 
     // ═══ Banco do Admin ═══
@@ -387,19 +458,20 @@ class LeitorAdman
         $dados   = $this->chamar('get_accounts', $envio, $polos);
         $noAdmin = $this->contas($usuario);
 
-        $dados['accounts'] = collect($dados['accounts'] ?? [])->map(function (array $c) use ($noAdmin) {
+        $dados['accounts'] = collect($dados['accounts'] ?? [])->map(function (array $c) use ($noAdmin, $usuario) {
             $cust = CustId::normaliza((string) ($c['custId'] ?? ''));
 
             return [
-                'cust_id'   => $cust,
-                'nickname'  => $c['nickName'] ?? null,
-                'apelido'   => $c['alias'] ?? null,
-                'vinculada' => $c['linked'] ?? null,
-                'no_admin'  => $noAdmin->get($cust)['conta'] ?? null,
+                'cust_id'        => $cust,
+                'nickname'       => $c['nickName'] ?? null,
+                'apelido'        => $c['alias'] ?? null,
+                'vinculada'      => $c['linked'] ?? null,
+                'cadastro'       => $noAdmin->get($cust)['conta'] ?? (isset($this->custsCadastrados()[$cust]) ? 'no Admin, fora do seu recorte' : null),
+                'pode_consultar' => $this->podeConsultar($usuario, $cust, $noAdmin),
             ];
         })->all();
 
-        return $base + ['dados' => $dados, 'fonte' => 'Adman ao vivo. "no_admin" vazio = conta que a Adman tem e não está em /companies nem nos Polos ativos.'];
+        return $base + ['dados' => $dados, 'fonte' => 'Adman ao vivo. "cadastro" vazio = conta sem cadastro no Admin.'];
     }
 
     /**

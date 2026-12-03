@@ -343,7 +343,19 @@ e os que não estão. Código em `app/Mcp/Adman/LeitorAdman.php` e
 - **Recorte de conta:** Performance = a consulta de `/companies`
   (`EmpresasVisiveisService`) mais as empresas em que a pessoa está vinculada;
   Polos = `mlb.faturamento_polos` (não `mlb.projetos`, que não vê dinheiro).
-  Agência inteira e conta fora do Admin: só admin.
+  `agencia` e `gestores` (agência inteira): só admin.
+- **Conta sem cadastro no Admin: qualquer um com o MCP (03/12/2026).** Caso:
+  a analista pediu a UTIBOM, que só existe na Adman (117 das 263 contas da
+  chave de Performance não casam com nada no Admin). A conta sem cadastro não
+  é de carteira nenhuma, então não há recorte a respeitar. A regra fica em
+  `LeitorAdman::podeConsultar()`: admin, ou está no recorte da pessoa, ou o
+  Cust ID não aparece em `custsCadastrados()` (`companies.adman_account_id`,
+  `companies.ml_store_id`, `company_marketplaces` meli e `mlb_empresas.cust_id`,
+  inclusive arquivadas). Conta cadastrada na carteira de outro continua
+  bloqueada para quem não é admin. Nome que não casa com as contas da pessoa
+  vai a `get_accounts` (filtro) nas duas chaves; `contas_adman` ficou aberto e
+  diz em `pode_consultar` o que dá para abrir. `guardado` não serve para conta
+  sem cadastro (o sync não grava).
 - **Duas chaves:** conta dos Polos só responde pela `ADMAN_POLOS_API_KEY`; a
   escolha é `AdmanService::contaEstaNaChavePolos()`, e `call()` ganhou um
   terceiro argumento para a chave.

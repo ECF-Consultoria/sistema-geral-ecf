@@ -57,6 +57,14 @@ class AdmanToolTest extends TestCase
         Http::fake(['mcp.ad-man.io/*' => Http::response(['jsonrpc' => '2.0', 'id' => 1, 'result' => ['structuredContent' => $dados, 'content' => []]])]);
     }
 
+    /** Resposta por ferramenta da Adman: ['get_accounts' => [...], ...]. */
+    private function admanPorFerramenta(array $porNome): void
+    {
+        Http::fake(['mcp.ad-man.io/*' => fn (RequisicaoHttp $r) => Http::response(['jsonrpc' => '2.0', 'id' => 1, 'result' => [
+            'structuredContent' => $porNome[$r['params']['name']] ?? [], 'content' => [],
+        ]])]);
+    }
+
     private function admanErra(string $mensagem): void
     {
         Http::fake(['mcp.ad-man.io/*' => Http::response(['jsonrpc' => '2.0', 'id' => 1, 'result' => ['isError' => true, 'content' => [['type' => 'text', 'text' => $mensagem]]]])]);
@@ -90,22 +98,56 @@ class AdmanToolTest extends TestCase
 
         // Polos: só quem abre o Faturamento Polos; mlb.projetos não mostra dinheiro.
         $this->assertSame(['555001'], $this->custos($this->comPermissoes(['mlb.faturamento_polos'])));
-        $this->assertNotContains('adman', $this->ferramentasVisiveis($this->comPermissoes(['mlb.projetos'])));
+        $this->assertSame([], $this->custos($this->comPermissoes(['mlb.projetos'])));
     }
 
-    public function test_conta_fora_do_recorte_nao_chega_na_adman(): void
+    public function test_quem_tem_o_mcp_consulta_conta_sem_cadastro_no_admin(): void
+    {
+        // Pedido de 03/12/2026: a loja só existe na Adman (caso UtiBom).
+        $consultor = User::factory()->create(['role' => 'consultor', 'active' => true]);
+        $this->assertContains('adman', $this->ferramentasVisiveis($consultor));
+
+        $this->admanPorFerramenta([
+            'get_accounts'        => ['accounts' => [
+                ['custId' => 58622439, 'nickName' => 'UTIBOM', 'alias' => null, 'linked' => true],
+                ['custId' => 58622440, 'nickName' => 'UTIBOMBRASIL', 'alias' => null, 'linked' => true],
+            ], 'totalPages' => 1],
+            'get_account_metrics' => ['metrics' => ['billing' => ['value' => 94951.66, 'diff' => 13.81, 'prev' => 83431.47]]],
+        ]);
+
+        // Pelo nome: acha na Adman (o nome exato vence o parecido) e consulta.
+        $resposta = $this->adman($consultor, ['dado' => 'conta', 'conta' => 'UtiBom']);
+        $this->assertSame('58622439', $resposta['conta']['cust_id']);
+        $this->assertSame('UTIBOM', $resposta['conta']['conta']);
+        $this->assertEquals(94951.66, $resposta['dados']['metrics']['billing']['value']);
+        Http::assertSent(fn (RequisicaoHttp $r) => $r['params']['name'] === 'get_account_metrics'
+            && ((array) $r['params']['arguments'])['custId'] === '58622439');
+
+        // Pelo Cust ID também, e a busca na Adman marca quem pode consultar.
+        $this->assertSame('58622440', $this->adman($consultor, ['dado' => 'conta', 'conta' => '58622440'])['conta']['cust_id']);
+        $this->assertSame([true, true], array_column($this->adman($consultor, ['dado' => 'contas_adman', 'busca' => 'utibom'])['dados']['accounts'], 'pode_consultar'));
+
+        // O banco não tem dado diário de conta sem cadastro.
+        $this->assertStringContainsString('ao vivo', $this->erroDaFerramenta($consultor, 'adman', ['dado' => 'guardado', 'conta' => '58622439']));
+    }
+
+    public function test_conta_cadastrada_fora_do_recorte_nao_chega_na_adman(): void
     {
         $this->empresaPerformance(['name' => 'Loja Alheia', 'adman_account_id' => '111002']);
+        $this->polo('Polo Arquivado', '555009')->update(['arquivado_em' => now()]);
         $analista = $this->comCargo($this->comPermissoes(['core.empresas']), 'analista');
+        $this->admanPorFerramenta(['get_accounts' => ['accounts' => [['custId' => 111002, 'nickName' => 'LOJA_ALHEIA', 'alias' => 'Loja Alheia', 'linked' => true]], 'totalPages' => 1]]);
 
-        foreach (['111002', 'Alheia'] as $conta) {
-            $this->assertStringContainsString('Nenhuma conta', $this->erroDaFerramenta($analista, 'adman', ['dado' => 'conta', 'conta' => $conta]));
+        foreach (['111002', '555009', 'Alheia'] as $conta) {
+            $this->assertStringContainsString('fora do seu recorte', $this->erroDaFerramenta($analista, 'adman', ['dado' => 'conta', 'conta' => $conta]));
         }
+        $this->assertSame([false], array_column($this->adman($analista, ['dado' => 'contas_adman'])['dados']['accounts'], 'pode_consultar'));
+        Http::assertNotSent(fn (RequisicaoHttp $r) => $r['params']['name'] !== 'get_accounts');
+
         foreach (LeitorAdman::SO_ADMIN as $dado) {
             $this->assertStringContainsString('só de admin', $this->erroDaFerramenta($analista, 'adman', ['dado' => $dado]));
         }
-
-        Http::assertNothingSent();
+        Http::assertNotSent(fn (RequisicaoHttp $r) => $r['params']['name'] !== 'get_accounts');
     }
 
     // ═══ Banco do Admin ═══
@@ -211,7 +253,7 @@ class AdmanToolTest extends TestCase
 
         $contas = $this->adman($this->admin(), ['dado' => 'contas_adman']);
 
-        $this->assertSame(['Loja A', null], array_column($contas['dados']['accounts'], 'no_admin'));
+        $this->assertSame(['Loja A', null], array_column($contas['dados']['accounts'], 'cadastro'));
         $this->assertStringNotContainsString('@x.com', json_encode($contas));
     }
 }
