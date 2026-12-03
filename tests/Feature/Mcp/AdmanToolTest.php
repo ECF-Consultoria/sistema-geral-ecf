@@ -234,6 +234,10 @@ class AdmanToolTest extends TestCase
 
         $this->admanErra('Request to adman-api failed with status 429: Too Many Requests');
         $this->assertStringContainsString('limite de consultas', $this->erroDaFerramenta($admin, 'adman', ['dado' => 'conta', 'conta' => 'Loja A']));
+
+        // Texto novo da Adman (12/2026), na busca por nome de quem não é admin.
+        $this->admanErra('AdMan API rate limit reached (10 requests per minute per API key): the API answered 429 for this request.');
+        $this->assertStringContainsString('limite de consultas', $this->erroDaFerramenta($this->comPermissoes([]), 'adman', ['dado' => 'conta', 'conta' => 'UtiBom']));
     }
 
     public function test_conta_que_a_adman_nao_enxerga(): void
