@@ -534,8 +534,7 @@ class LeitorAdman
     {
         $msg = $e->getMessage();
 
-        // A Adman já escreveu o 429 de vários jeitos; desde 12/2026: "AdMan API rate limit reached ... answered 429".
-        if (str_contains($msg, 'Limite Adman MCP atingido') || preg_match('/\b429\b|rate limit/i', $msg)) {
+        if (str_contains($msg, 'Limite Adman MCP atingido') || AdmanMcpService::ehLimiteDaAdman($msg)) {
             return new ErroDaFerramenta('A Adman está no limite de consultas por minuto (a cota é de toda a ECF). Espere 1 minuto e repita.');
         }
         if (Str::contains($msg, ['Customer not found', 'not mentored'])) {

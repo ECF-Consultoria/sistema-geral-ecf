@@ -7,7 +7,9 @@ use App\Jobs\FetchAdmanMlbsByCampaignJob;
 use App\Models\Company;
 use App\Services\AdmanMcpService;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Http\Client\Request as RequisicaoHttp;
 use Illuminate\Queue\Middleware\RateLimited;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\RateLimiter;
 use ReflectionMethod;
 use Tests\TestCase;
@@ -198,6 +200,8 @@ class ThrottledAdmanQueueTest extends TestCase
     /** Test 12 — call() throw quando bucket adman-api estourado (protege controller síncrono) */
     public function test_call_lanca_excecao_quando_bucket_adman_api_estourado(): void
     {
+        // Sem chave no .env o call() para antes, em "não configurada".
+        config(['services.adman_mcp.url' => 'https://mcp.ad-man.io/v1/mcp', 'services.adman_mcp.api_key' => 'chave-teste']);
         \Illuminate\Support\Facades\RateLimiter::clear('adman-api');
         for ($i = 0; $i < 8; $i++) {
             \Illuminate\Support\Facades\RateLimiter::hit('adman-api', 60);
@@ -256,5 +260,64 @@ class ThrottledAdmanQueueTest extends TestCase
             $source,
             'Cache invalidado quando rate_limited=true pra não persistir parcial por 30min.'
         );
+    }
+
+    // ─────────── 03/12/2026: ferramentas renomeadas pela Adman ───────────
+
+    /** Responde cada página pelo nome da ferramenta; `$erroNaPagina` vira o 429 com o texto de 12/2026. */
+    private function admanFalsa(int $totalPaginas, ?int $erroNaPagina = null): AdmanMcpService
+    {
+        config(['services.adman_mcp.url' => 'https://mcp.ad-man.io/v1/mcp', 'services.adman_mcp.api_key' => 'chave-teste']);
+        RateLimiter::clear('adman-api');
+
+        Http::fake(['mcp.ad-man.io/*' => function (RequisicaoHttp $r) use ($totalPaginas, $erroNaPagina) {
+            $nome = $r['params']['name'];
+            $args = (array) $r['params']['arguments'];
+
+            if ($nome === 'get_product_ads_metrics' && $args['page'] === $erroNaPagina) {
+                return Http::response(['jsonrpc' => '2.0', 'id' => 1, 'result' => ['isError' => true, 'content' => [['type' => 'text',
+                    'text' => 'AdMan API rate limit reached (10 requests per minute per API key): the API answered 429 for this request.']]]]);
+            }
+            $conteudo = match ($nome) {
+                'get_product_ads_metrics' => ['page' => $args['page'], 'totalPages' => $totalPaginas, 'productAds' => [
+                    ['listingId' => 'MLB'.$args['page'].'01', 'campaignName' => 'Curva A', 'title' => 'Mesa', 'status' => 'active', 'investment' => ['value' => 1.5, 'diff' => 0, 'prev' => 0]],
+                ]],
+                'get_campaigns' => ['page' => 1, 'totalPages' => 1, 'campaigns' => [['campaignId' => '351', 'name' => 'Curva A', 'status' => 'active', 'budget' => 20]]],
+                default => null,
+            };
+
+            return $conteudo === null
+                ? Http::response(['jsonrpc' => '2.0', 'id' => 1, 'error' => ['code' => -32602, 'message' => 'MCP error -32602: Tool '.$nome.' not found']])
+                : Http::response(['jsonrpc' => '2.0', 'id' => 1, 'result' => ['structuredContent' => $conteudo, 'content' => []]]);
+        }]);
+
+        return $this->app->make(AdmanMcpService::class);
+    }
+
+    public function test_importacao_de_anuncios_usa_os_nomes_novos_da_adman(): void
+    {
+        $mcp = $this->admanFalsa(totalPaginas: 2);
+
+        $anuncios = $mcp->fetchAllProductAds('111001', '2026-11-01', '2026-11-30', 50, 500);
+        $this->assertSame(['MLB101', 'MLB201'], array_column($anuncios['items'], 'listingId'));
+        $this->assertFalse($anuncios['rate_limited']);
+        $this->assertSame([['campaign_id' => '351', 'campaign_name' => 'Curva A', 'status' => 'active', 'budget' => 20]], $mcp->listCampaigns('111001'));
+
+        Http::assertSent(fn (RequisicaoHttp $r) => $r['params']['name'] === 'get_product_ads_metrics'
+            && ((array) $r['params']['arguments'])['custId'] === '111001');
+        Http::assertNotSent(fn (RequisicaoHttp $r) => str_starts_with($r['params']['name'], 'getMarketplaceads'));
+    }
+
+    public function test_429_com_o_texto_novo_da_adman_devolve_parcial_em_vez_de_falhar(): void
+    {
+        $anuncios = $this->admanFalsa(totalPaginas: 3, erroNaPagina: 2)
+            ->fetchAllProductAds('111002', '2026-11-01', '2026-11-30', 50, 500);
+
+        $this->assertTrue($anuncios['rate_limited']);
+        $this->assertTrue($anuncios['truncated']);
+        $this->assertSame(1, $anuncios['pages_read']);
+        $this->assertSame(['MLB101'], array_column($anuncios['items'], 'listingId'));
+        $this->assertTrue(AdmanMcpService::ehLimiteDaAdman('Request to adman-api failed with status 429: Too Many Requests'));
+        $this->assertFalse(AdmanMcpService::ehLimiteDaAdman('MCP error -32602: Tool get_x not found'));
     }
 }

@@ -24,6 +24,25 @@ class AdmanMcpService
     private string $apiKey;
     private string $marketplace = 'meli';
 
+    /**
+     * Nomes atuais das ferramentas na Adman. Ela trocou os antigos
+     * (`getMarketplaceadsCustIdproductAdsmetrics`, `getMarketplaceadsCustIdcampaigns`)
+     * por snake_case em out/2026 e os antigos passaram a dar "Tool not found":
+     * o sync das 03h parou em 15/10/2026. Entrada e saída são as mesmas.
+     */
+    public const FERRAMENTA_ANUNCIOS  = 'get_product_ads_metrics';
+    public const FERRAMENTA_CAMPANHAS = 'get_campaigns';
+
+    /**
+     * O 429 da própria Adman (o nosso balde é "Limite Adman MCP atingido").
+     * Ela já escreveu de vários jeitos: "failed with status 429", "status code 429"
+     * e, em 12/2026, "AdMan API rate limit reached ... answered 429".
+     */
+    public static function ehLimiteDaAdman(string $mensagem): bool
+    {
+        return (bool) preg_match('/\b429\b|rate limit/i', $mensagem);
+    }
+
     public function __construct()
     {
         $this->url    = rtrim(config('services.adman_mcp.url', ''), '/');
@@ -125,7 +144,7 @@ class AdmanMcpService
                     // fetchAllProductAds captura, retorna parcial, Job ativa checkpoint
                     // que enfileira continuação na fila (workers respeitam middleware
                     // RateLimited e só rodam quando bucket livre).
-                    $isRateLimit = str_contains($msg, 'status code 429');
+                    $isRateLimit = self::ehLimiteDaAdman($msg);
                     $isServer    = str_contains($msg, 'status code 5');
                     if (!$isRateLimit && $isServer && $attempt < $maxAttempts) {
                         Log::info("[AdmanMcp] {$toolName} {$msg} — retry {$attempt}/{$maxAttempts}");
@@ -228,7 +247,7 @@ class AdmanMcpService
                     $rateLimitParado = false;
                     do {
                         try {
-                            $result = $this->call('getMarketplaceadsCustIdproductAdsmetrics', [
+                            $result = $this->call(self::FERRAMENTA_ANUNCIOS, [
                                 'marketplace'  => $this->marketplace,
                                 'custId'       => $custId,
                                 'dateFrom'     => $dateFrom,
@@ -240,14 +259,15 @@ class AdmanMcpService
                             // Phase 30 fix W1 (revisão D) — Captura 2 tipos de rate-limit:
                             //   1) Local "Limite Adman MCP atingido" (nosso RateLimiter
                             //      barrou ANTES da chamada HTTP)
-                            //   2) Upstream "failed with status 429" (Adman retornou 429
-                            //      após nossa chamada — bucket nosso ainda tinha slot mas
-                            //      janela da Adman é mais agressiva ou outra app consumiu)
+                            //   2) Upstream: a Adman retornou 429 após nossa chamada —
+                            //      bucket nosso ainda tinha slot mas janela da Adman é
+                            //      mais agressiva ou outra app consumiu. O texto muda
+                            //      (ver ehLimiteDaAdman).
                             // Em AMBOS casos, retornamos parcial e Job ativa checkpoint
                             // (preserva items coletados, re-dispatcha continuação).
                             // Qualquer outro RuntimeException (TLS, erro JSON-RPC, etc) sobe.
                             $isRateLimitLocal    = str_contains($e->getMessage(), 'Limite Adman MCP atingido');
-                            $isRateLimitUpstream = str_contains($e->getMessage(), 'failed with status 429');
+                            $isRateLimitUpstream = self::ehLimiteDaAdman($e->getMessage());
                             if (!$isRateLimitLocal && !$isRateLimitUpstream) {
                                 throw $e;
                             }
@@ -336,7 +356,7 @@ class AdmanMcpService
             $page = 1;
 
             do {
-                $result = $this->call('getMarketplaceadsCustIdcampaigns', [
+                $result = $this->call(self::FERRAMENTA_CAMPANHAS, [
                     'marketplace' => $this->marketplace,
                     'custId'      => $custId,
                     'page'        => $page,
