@@ -82,6 +82,41 @@ class MlbEmpresa extends Model implements ContaMercadoLivre
         return $query->whereNotNull('arquivado_em');
     }
 
+    /**
+     * Fases de SAÍDA do projeto (MlbImplementacao::ONB_FASE_OPCOES): quem cai nelas sai do time
+     * de Publicação (TKT-0043). "Protocolo Churn" NÃO entra: é retenção em curso, a empresa
+     * ainda está no polo.
+     */
+    public const FASES_FORA_DO_TIME = ['Encerrado', 'Churn', 'Desistência'];
+
+    /** Estágio de publicação que também tira a empresa do time (TKT-0043). */
+    public const ESTAGIO_FORA_DO_TIME = 'Churn';
+
+    /** Empresa em Churn/Encerrado: não entra na fila de trabalho da Publicação (TKT-0043). */
+    public function foraDoTime(): bool
+    {
+        return in_array($this->fase, self::FASES_FORA_DO_TIME, true)
+            || $this->estagio === self::ESTAGIO_FORA_DO_TIME;
+    }
+
+    /**
+     * Escopo: só as empresas que seguem no time de Publicação (fora Churn/Encerrado/Desistência
+     * e estágio Churn). Nada é apagado: o cadastro continua e aparece pelo filtro da tela.
+     * Serve também para query de DB::table('mlb_empresas') via aplicarNoTime().
+     */
+    public function scopeNoTimeDePublicacao(\Illuminate\Database\Eloquent\Builder $query): \Illuminate\Database\Eloquent\Builder
+    {
+        return self::aplicarNoTime($query);
+    }
+
+    /** O mesmo filtro do escopo, para Eloquent ou Query Builder. */
+    public static function aplicarNoTime($query)
+    {
+        return $query
+            ->where(fn ($q) => $q->whereNull('fase')->orWhereNotIn('fase', self::FASES_FORA_DO_TIME))
+            ->where(fn ($q) => $q->whereNull('estagio')->orWhere('estagio', '!=', self::ESTAGIO_FORA_DO_TIME));
+    }
+
     public function arquivadoPor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'arquivado_por');

@@ -559,6 +559,9 @@ export default function Empresas({ empresas, publicadores, estagiosDb, fasesDb, 
     const [filtroEstagio, setFiltroEstagio] = useState('');
     const [filtroFase, setFiltroFase] = useState('');
     const [filtroProjeto, setFiltroProjeto] = useState('');
+    // Churn/Encerrado saíram do time de Publicação (TKT-0043): ficam fora da lista e dos
+    // números, e voltam ao marcar "Mostrar saídas" ou ao filtrar pelo próprio estágio/status.
+    const [mostrarSaidas, setMostrarSaidas] = useState(false);
     const [syncEmpresa, setSyncEmpresa] = useState(null);
     const [flashMsg, setFlashMsg] = useState(null);
     const [problemaEmpresa, setProblemaEmpresa] = useState(null);
@@ -575,10 +578,16 @@ export default function Empresas({ empresas, publicadores, estagiosDb, fasesDb, 
         router.delete(route('mlb.empresas.destroy', id));
     }
 
-    const filtroAtivo = busca || filtroResp || filtroEstagio || filtroFase || filtroProjeto;
-    const limparFiltros = () => { setBusca(''); setFiltroResp(''); setFiltroEstagio(''); setFiltroFase(''); setFiltroProjeto(''); };
+    const filtroAtivo = busca || filtroResp || filtroEstagio || filtroFase || filtroProjeto || mostrarSaidas;
+    const limparFiltros = () => { setBusca(''); setFiltroResp(''); setFiltroEstagio(''); setFiltroFase(''); setFiltroProjeto(''); setMostrarSaidas(false); };
+
+    const noTime   = (empresas ?? []).filter(e => !e.fora_do_time);
+    const nSaidas  = (empresas ?? []).length - noTime.length;
+    // Filtrar por "Encerrado"/"Churn" é pedir as saídas: elas aparecem mesmo sem o botão.
+    const pedeSaida = (e) => (filtroFase && filtroFase === e.fase) || (filtroEstagio && filtroEstagio === e.estagio);
 
     const lista = (empresas ?? []).filter(e => {
+        if (e.fora_do_time && !mostrarSaidas && !pedeSaida(e)) return false;
         const matchBusca    = !busca          || e.nome.toLowerCase().includes(busca.toLowerCase()) || (e.cust_id ?? '').includes(busca);
         const matchResp     = !filtroResp     || String(e.responsavel_id) === String(filtroResp);
         const matchEstagio  = !filtroEstagio  || e.estagio === filtroEstagio;
@@ -1057,10 +1066,10 @@ export default function Empresas({ empresas, publicadores, estagiosDb, fasesDb, 
             {/* KPIs */}
             <div className="grid grid-cols-4 gap-4 mb-6">
                 {[
-                    { label: 'Total',         value: empresas?.length ?? 0, color: 'text-ecf-yellow' },
-                    { label: 'Em andamento',  value: (empresas ?? []).filter(e => e.estagio !== 'Concluido').length, color: 'text-purple-400' },
-                    { label: 'Concluídas',    value: (empresas ?? []).filter(e => e.estagio === 'Concluido').length, color: 'text-emerald-400' },
-                    { label: 'Sem responsável', value: (empresas ?? []).filter(e => !e.responsavel_id).length, color: 'text-orange-400' },
+                    { label: 'Total',         value: noTime.length, color: 'text-ecf-yellow' },
+                    { label: 'Em andamento',  value: noTime.filter(e => e.estagio !== 'Concluido').length, color: 'text-purple-400' },
+                    { label: 'Concluídas',    value: noTime.filter(e => e.estagio === 'Concluido').length, color: 'text-emerald-400' },
+                    { label: 'Sem responsável', value: noTime.filter(e => !e.responsavel_id).length, color: 'text-orange-400' },
                 ].map(k => (
                     <div key={k.label} className="card-ecf rounded-xl p-4">
                         <p className="text-white/40 text-[11px] uppercase tracking-wide font-semibold">{k.label}</p>
@@ -1121,6 +1130,14 @@ export default function Empresas({ empresas, publicadores, estagiosDb, fasesDb, 
                         </SelectContent>
                     </Select>
                 )}
+                {nSaidas > 0 && (
+                    <button type="button" onClick={() => setMostrarSaidas(v => !v)}
+                        title="Empresas em Churn, Encerrado ou Desistência saíram do time de Publicação"
+                        className={cn('h-9 px-3 rounded-xl border text-[12px] transition-colors',
+                            mostrarSaidas ? 'border-ecf-yellow/40 bg-ecf-yellow/10 text-ecf-yellow' : 'border-white/[0.08] text-white/40 hover:text-white hover:border-white/20')}>
+                        {mostrarSaidas ? 'Ocultar' : 'Mostrar'} Churn/Encerrado ({fmt(nSaidas)})
+                    </button>
+                )}
                 {filtroAtivo && (
                     <button onClick={limparFiltros}
                         className="h-9 px-3 rounded-xl border border-white/[0.08] text-white/40 text-[12px] hover:text-white hover:border-white/20 transition-colors flex items-center gap-1.5">
@@ -1128,7 +1145,7 @@ export default function Empresas({ empresas, publicadores, estagiosDb, fasesDb, 
                     </button>
                 )}
                 {filtroAtivo && (
-                    <span className="text-white/30 text-[12px] ml-auto">{lista.length} de {empresas?.length ?? 0}</span>
+                    <span className="text-white/30 text-[12px] ml-auto">{lista.length} de {mostrarSaidas ? (empresas?.length ?? 0) : noTime.length}</span>
                 )}
             </div>
 

@@ -394,10 +394,13 @@ class MlbController extends Controller
         // Inclui empresas com projeto canonical OU com fase ativa (compatibilidade)
         $fasesAtivasDash    = array_keys(MlbEmpresa::FASE_PARA_PROJETO);
         $projetosValidos    = ['POLOS', 'Assessoria', 'Incubadora', 'Implantação'];
+        // Churn/Encerrado saem do time de Publicação (TKT-0043): fora da listagem, dos
+        // problemas, da distribuição por estágio e do relatório de atrasos.
         $todasEmpresas      = MlbEmpresa::where(function ($q) use ($fasesAtivasDash, $projetosValidos) {
             $q->whereIn('projeto', $projetosValidos)
               ->orWhereIn('fase', $fasesAtivasDash);
         })
+        ->noTimeDePublicacao()
         ->when(!$verTodos, fn($q) => $q->where('responsavel_id', $user->id))
         ->get();
         $totalEmpresasDash  = $todasEmpresas->count();
@@ -451,6 +454,7 @@ class MlbController extends Controller
 
         // Alertas de problemas — conta TODAS as empresas com problema, independente da fase
         $empresasProblema = MlbEmpresa::where('problema', true)
+            ->noTimeDePublicacao()
             ->when(!$verTodos, fn($q) => $q->where('responsavel_id', $user->id))
             ->orderBy('nome')
             ->get(['nome', 'problema_nota'])
@@ -481,16 +485,16 @@ class MlbController extends Controller
         ];
 
         // Distribuição por estágio — agrupa pelo COALESCE para unir NULLs com 'Não Listado'
-        $totalTodasEmpresas = MlbEmpresa::when(!$verTodos, fn($q) => $q->where('responsavel_id', $user->id))->count();
+        $totalTodasEmpresas = MlbEmpresa::noTimeDePublicacao()->when(!$verTodos, fn($q) => $q->where('responsavel_id', $user->id))->count();
 
-        $empresasPorEstagio = DB::table('mlb_empresas')
+        $empresasPorEstagio = MlbEmpresa::aplicarNoTime(DB::table('mlb_empresas'))
             ->when(!$verTodos, fn($q) => $q->where('responsavel_id', $user->id))
             ->select('nome', DB::raw("COALESCE(estagio, 'Não Listado') as estagio"))
             ->orderBy('nome')
             ->get()
             ->groupBy('estagio');
 
-        $estagiosDistrib = DB::table('mlb_empresas')
+        $estagiosDistrib = MlbEmpresa::aplicarNoTime(DB::table('mlb_empresas'))
             ->when(!$verTodos, fn($q) => $q->where('responsavel_id', $user->id))
             ->selectRaw("COALESCE(estagio, 'Não Listado') as estagio, COUNT(*) as total")
             ->groupByRaw("COALESCE(estagio, 'Não Listado')")
@@ -510,7 +514,7 @@ class MlbController extends Controller
         $totalPendAtr  = 0;
         $porEmpresaAtr = [];
 
-        MlbEmpresa::when(!$verTodos, fn($q) => $q->where('responsavel_id', $user->id))
+        MlbEmpresa::noTimeDePublicacao()->when(!$verTodos, fn($q) => $q->where('responsavel_id', $user->id))
             ->get([
             'id','nome','responsavel_id',
             'skus_estagio1','skus_estagio2','skus_estagio3',
@@ -699,6 +703,7 @@ class MlbController extends Controller
         // Problemas do usuário
         $empresasProblema = MlbEmpresa::where('responsavel_id', $user->id)
             ->where('problema', true)
+            ->noTimeDePublicacao()   // Churn/Encerrado saíram do time (TKT-0043)
             ->orderByDesc('problema_em')
             ->get(['id', 'nome', 'fase', 'projeto', 'prioridade', 'problema_nota', 'problema_em'])
             ->map(fn($e) => [
@@ -1144,7 +1149,9 @@ class MlbController extends Controller
         $hoje    = Publicacao::where('user_id', $user->id)->where('data', now()->toDateString())->where('tipo', '!=', 'variacao')->considerado()->count();
 
         // Admin vê todas as empresas de todos os responsáveis; publicador vê apenas as suas
+        // Churn/Encerrado saíram do time (TKT-0043): não aparecem para publicar.
         $empQuery = MlbEmpresa::with('responsavel:id,name', 'implementacao:id,empresa_id,token')
+            ->noTimeDePublicacao()
             ->orderByRaw("CASE WHEN estagio = 'Concluido' THEN 1 ELSE 0 END ASC")
             ->orderBy('nome');
         if (!$isAdmin) {
@@ -1182,7 +1189,7 @@ class MlbController extends Controller
         });
 
         // Opções de filtro — admin vê de todas as empresas, publicador só das suas
-        $optQuery = fn(string $col) => MlbEmpresa::when(!$isAdmin, fn($q) => $q->where('responsavel_id', $user->id))
+        $optQuery = fn(string $col) => MlbEmpresa::noTimeDePublicacao()->when(!$isAdmin, fn($q) => $q->where('responsavel_id', $user->id))
             ->whereNotNull($col)->where($col, '!=', '')->distinct()->pluck($col)->sort()->values();
 
         $ultimos = Publicacao::where('user_id', $user->id)
@@ -2521,6 +2528,8 @@ class MlbController extends Controller
                     'problema_nota'    => $e->problema_nota,
                     'problema_em'           => $e->problema_em?->format('d/m/Y'),
                     'implementacao_token'   => $e->implementacao?->token,
+                    // Churn/Encerrado: a tela esconde por padrão; aparece pelo filtro (TKT-0043).
+                    'fora_do_time'          => $e->foraDoTime(),
                 ];
             });
 
