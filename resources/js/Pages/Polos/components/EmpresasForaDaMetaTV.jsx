@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { STATUS_META } from './statusMeta';
 
@@ -10,21 +10,27 @@ import { STATUS_META } from './statusMeta';
  * 5 empresas por página, troca sozinha a cada 1 hora com fade. A lista é recarregada junto
  * com o resto da parede (`recarga` muda a cada atualização do Modo TV) sem voltar à página 1.
  * Fontes em clamp(min, min(vw, vh), max): a TV também roda em 960×600 CSS px (zoom do
- * aparelho), e o quadro tem altura fixa — 5 linhas nunca rolam, no máximo encolhem.
+ * aparelho), e o quadro tem altura fixa — 5 linhas nunca rolam. Quando uma página não cabe
+ * (TV, notebook), ela passa ao modo compacto: fase · polo · responsável sobe para a linha do nome.
  */
 
 const POR_PAGINA = 5;
 const CICLO_MS   = 60 * 60 * 1000;
 const FADE_MS    = 500;
 
+// Pisos em ~metade do valor de 1920×1080: a 960×600 a lista sai na mesma proporção que
+// em 1080p (mesmo tamanho físico na TV). Pisos maiores estouravam a linha lá.
 const F = {
-    rotulo: 'clamp(0.8rem, min(1.25vw, 2.2vh), 1.5rem)',
-    selo:   'clamp(0.7rem, min(0.95vw, 1.7vh), 1.15rem)',
-    nome:   'clamp(0.85rem, min(1.25vw, 2.2vh), 1.6rem)',
-    sub:    'clamp(0.65rem, min(0.85vw, 1.5vh), 1.05rem)',
-    num:    'clamp(0.7rem, min(0.9vw, 1.6vh), 1.1rem)',
-    tag:    'clamp(0.62rem, min(0.75vw, 1.35vh), 0.95rem)',
-    barra:  'clamp(6px, min(0.6vw, 1.1vh), 12px)',
+    rotulo:  'clamp(0.8rem, min(1.25vw, 2.2vh), 1.5rem)',
+    selo:    'clamp(0.5rem, min(0.95vw, 1.7vh), 1.15rem)',
+    nome:    'clamp(0.7rem, min(1.25vw, 2.2vh), 1.6rem)',
+    sub:     'clamp(0.5rem, min(0.85vw, 1.5vh), 1.05rem)',
+    num:     'clamp(0.5rem, min(0.9vw, 1.6vh), 1.1rem)',
+    tag:     'clamp(0.45rem, min(0.75vw, 1.35vh), 0.95rem)',
+    barra:   'clamp(4px, min(0.6vw, 1.1vh), 12px)',
+    vao:     'clamp(2px, min(0.3vw, 0.55vh), 6px)',   // entre as linhas de texto de uma empresa
+    margem:  'clamp(2px, min(0.33vw, 0.6vh), 7px)',   // acima/abaixo de cada empresa
+    respiro: 'clamp(4px, min(0.42vw, 0.75vh), 8px)',  // entre os blocos do quadro
 };
 
 // Paleta das etiquetas, a mesma da referência.
@@ -70,7 +76,12 @@ function LinhaAnalista({ a }) {
     );
 }
 
-function Linha({ e }) {
+/**
+ * Uma empresa. `compacto` (a página não coube): fase · polo · responsável sobe para a linha do
+ * nome. O `my-auto` centraliza sem perder o topo: se ainda faltar altura, o corte é embaixo
+ * (linha do analista), nunca no nome — `justify-center` cortava os dois lados.
+ */
+function Linha({ e, compacto = false }) {
     const cor = STATUS_META[e.status]?.cor ?? '#ffe600';
     const pct = Math.max(0, Math.min(100, Number(e.pct) || 0));
     const visiveis = e.motivos.slice(0, 4);
@@ -78,33 +89,36 @@ function Linha({ e }) {
     const sub = [e.fase, e.polo, e.responsavel].filter(Boolean).join(' · ');
 
     return (
-        <div className="flex min-h-0 flex-col justify-center gap-[0.35em] overflow-hidden border-t border-white/[0.07] py-[0.4em]">
-            <div className="grid min-w-0 items-center gap-x-[18px]" style={{ gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)' }}>
-                <div className="min-w-0">
-                    <div className="flex min-w-0 items-center gap-[0.45em] font-bold leading-[1.15] text-white" style={{ fontSize: F.nome }}>
-                        <i className="shrink-0 rounded-full" style={{ width: '0.5em', height: '0.5em', background: cor }} />
-                        <span className="truncate" title={e.nome}>{e.nome}</span>
+        <div className="flex min-h-0 flex-col overflow-hidden border-t border-white/[0.07]" style={{ paddingTop: F.margem, paddingBottom: F.margem }}>
+            <div className="my-auto flex min-w-0 flex-col" style={{ gap: F.vao }}>
+                <div className="grid min-w-0 items-center gap-x-[18px]" style={{ gridTemplateColumns: 'minmax(0, 1.15fr) minmax(0, 1fr)' }}>
+                    <div className="min-w-0">
+                        <div className="flex min-w-0 items-baseline gap-[0.45em] font-bold leading-[1.15] text-white" style={{ fontSize: F.nome }}>
+                            <i className="shrink-0 self-center rounded-full" style={{ width: '0.5em', height: '0.5em', background: cor }} />
+                            <span className={cn('truncate', compacto && sub && 'max-w-[65%] shrink-0')} title={e.nome}>{e.nome}</span>
+                            {compacto && sub && <span className="min-w-0 flex-1 truncate font-normal text-white/45" style={{ fontSize: F.sub }}>{sub}</span>}
+                        </div>
+                        {!compacto && sub && <div className="truncate leading-[1.25] text-white/45" style={{ fontSize: F.sub, marginLeft: '1.7em' }}>{sub}</div>}
                     </div>
-                    {sub && <div className="truncate leading-[1.25] text-white/45" style={{ fontSize: F.sub, marginLeft: '1.7em' }}>{sub}</div>}
+                    <div className="min-w-0">
+                        <div className="w-full overflow-hidden rounded-full bg-white/[0.08]" style={{ height: F.barra }}>
+                            <div className="h-full rounded-full" style={{ width: `${pct}%`, background: cor }} />
+                        </div>
+                        <div className="mt-[0.3em] flex justify-between gap-[10px] whitespace-nowrap font-display font-semibold leading-none tabular-nums text-white/45"
+                             style={{ fontSize: F.num }}>
+                            <span className="truncate"><b className="text-white">{brl(e.faturamento)}</b> de {brl(e.meta)} · {Math.round(Number(e.pct) || 0)}%</span>
+                            <span className="shrink-0">faltam <b className="text-white">{brl(e.falta)}</b></span>
+                        </div>
+                    </div>
                 </div>
-                <div className="min-w-0">
-                    <div className="w-full overflow-hidden rounded-full bg-white/[0.08]" style={{ height: F.barra }}>
-                        <div className="h-full rounded-full" style={{ width: `${pct}%`, background: cor }} />
+                {(visiveis.length > 0 || resto > 0) && (
+                    <div className="flex min-w-0 items-center gap-[6px] overflow-hidden" style={{ marginLeft: '1.1em' }}>
+                        {visiveis.map((m, i) => <Etiqueta key={`${m.chave}-${i}`} chave={m.chave}>{m.texto}</Etiqueta>)}
+                        {resto > 0 && <Etiqueta chave="mais">+{resto}</Etiqueta>}
                     </div>
-                    <div className="mt-[0.3em] flex justify-between gap-[10px] whitespace-nowrap font-display font-semibold leading-none tabular-nums text-white/45"
-                         style={{ fontSize: F.num }}>
-                        <span className="truncate"><b className="text-white">{brl(e.faturamento)}</b> de {brl(e.meta)} · {Math.round(Number(e.pct) || 0)}%</span>
-                        <span className="shrink-0">faltam <b className="text-white">{brl(e.falta)}</b></span>
-                    </div>
-                </div>
+                )}
+                <LinhaAnalista a={e.analista} />
             </div>
-            {(visiveis.length > 0 || resto > 0) && (
-                <div className="flex min-w-0 items-center gap-[6px] overflow-hidden" style={{ marginLeft: '1.1em' }}>
-                    {visiveis.map((m, i) => <Etiqueta key={`${m.chave}-${i}`} chave={m.chave}>{m.texto}</Etiqueta>)}
-                    {resto > 0 && <Etiqueta chave="mais">+{resto}</Etiqueta>}
-                </div>
-            )}
-            <LinhaAnalista a={e.analista} />
         </div>
     );
 }
@@ -154,6 +168,27 @@ export default function EmpresasForaDaMetaTV({ mes = null, recarga = 0 }) {
         }, FADE_MS);
     }, [paginas]);
 
+    // Densidade por página: tenta o desenho de 1080p; se alguma linha transborda (TV a
+    // 960×600, notebook), a página inteira vai para o compacto. Reavalia ao trocar de página,
+    // ao recarregar e quando a altura do quadro muda. Tudo antes da pintura: não pisca.
+    const temLista = lista.length > 0;
+    const refLista = useRef(null);
+    const [altura, setAltura]       = useState(0);
+    const [compacto, setCompacto]   = useState(false);
+    useEffect(() => {
+        const el = refLista.current;
+        if (!el || typeof ResizeObserver === 'undefined') return undefined;
+        const ro = new ResizeObserver(([en]) => setAltura(Math.round(en.contentRect.height)));
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, [temLista]);
+    useLayoutEffect(() => { setCompacto(false); }, [pagina, dados, altura]);
+    useLayoutEffect(() => {
+        const el = refLista.current;
+        if (compacto || !el) return;
+        if ([...el.children].some((linha) => linha.scrollHeight > linha.clientHeight + 1)) setCompacto(true);
+    });
+
     const decorrido = Math.max(0, agora - inicio);
     useEffect(() => {
         if (paginas > 1 && decorrido >= CICLO_MS) trocar();
@@ -172,17 +207,19 @@ export default function EmpresasForaDaMetaTV({ mes = null, recarga = 0 }) {
                 )}
             </div>
 
-            <div className="mt-[0.6em] flex shrink-0 flex-wrap gap-[8px]" style={{ fontSize: F.selo }}>
-                <span className="rounded-[6px] border border-ecf-yellow bg-ecf-yellow px-[0.7em] py-[0.1em] font-semibold uppercase tracking-[0.12em] text-black">
+            {/* Uma linha só: quebrar em duas roubava altura das 5 empresas na TV. Sem espaço,
+                o último selo encurta com reticências. */}
+            <div className="flex shrink-0 gap-[8px] overflow-hidden whitespace-nowrap" style={{ fontSize: F.selo, marginTop: F.respiro }}>
+                <span className="shrink-0 rounded-[6px] border border-ecf-yellow bg-ecf-yellow px-[0.7em] py-[0.1em] font-semibold uppercase tracking-[0.12em] text-black">
                     {plural(resumo.total, 'empresa', 'empresas')}
                 </span>
-                <span className="rounded-[6px] border border-white/[0.12] px-[0.7em] py-[0.1em] font-semibold uppercase tracking-[0.12em]" style={{ color: STATUS_META['Em progresso'].cor }}>
+                <span className="shrink-0 rounded-[6px] border border-white/[0.12] px-[0.7em] py-[0.1em] font-semibold uppercase tracking-[0.12em]" style={{ color: STATUS_META['Em progresso'].cor }}>
                     {resumo.em_progresso} em progresso
                 </span>
-                <span className="rounded-[6px] border border-white/[0.12] px-[0.7em] py-[0.1em] font-semibold uppercase tracking-[0.12em]" style={{ color: STATUS_META['Não'].cor }}>
+                <span className="shrink-0 rounded-[6px] border border-white/[0.12] px-[0.7em] py-[0.1em] font-semibold uppercase tracking-[0.12em]" style={{ color: STATUS_META['Não'].cor }}>
                     {resumo.nao} não
                 </span>
-                <span className="rounded-[6px] border border-white/[0.12] px-[0.7em] py-[0.1em] font-semibold uppercase tracking-[0.12em]" style={{ color: '#86efac' }}>
+                <span className="min-w-0 truncate rounded-[6px] border border-white/[0.12] px-[0.7em] py-[0.1em] font-semibold uppercase tracking-[0.12em]" style={{ color: '#86efac' }}>
                     {resumo.com_acao} com ação do Analista de Conta
                 </span>
             </div>
@@ -194,14 +231,14 @@ export default function EmpresasForaDaMetaTV({ mes = null, recarga = 0 }) {
                         : (dados.erro ?? 'Nenhuma empresa fora da meta.')}
                 </p>
             ) : (
-                <div className={cn('mt-[0.5em] grid min-h-0 flex-1 transition-opacity motion-reduce:transition-none', sumindo ? 'opacity-0' : 'opacity-100')}
-                     style={{ gridTemplateRows: `repeat(${POR_PAGINA}, minmax(0, 1fr))`, transitionDuration: `${FADE_MS}ms` }}>
-                    {visiveis.map((e) => <Linha key={e.id ?? e.nome} e={e} />)}
+                <div ref={refLista} className={cn('grid min-h-0 flex-1 transition-opacity motion-reduce:transition-none', sumindo ? 'opacity-0' : 'opacity-100')}
+                     style={{ marginTop: F.respiro, gridTemplateRows: `repeat(${POR_PAGINA}, minmax(0, 1fr))`, transitionDuration: `${FADE_MS}ms` }}>
+                    {visiveis.map((e) => <Linha key={e.id ?? e.nome} e={e} compacto={compacto} />)}
                 </div>
             )}
 
             {lista.length > 0 && (
-                <div className="mt-[0.5em] flex shrink-0 items-center gap-[12px]">
+                <div className="flex shrink-0 items-center gap-[12px]" style={{ marginTop: F.respiro }}>
                     <div className="h-[4px] flex-1 overflow-hidden rounded-full bg-white/[0.08]">
                         <div className="h-full rounded-full bg-ecf-yellow transition-[width] duration-1000" style={{ width: `${progresso}%` }} />
                     </div>
