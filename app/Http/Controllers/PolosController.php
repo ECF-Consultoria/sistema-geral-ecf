@@ -30,6 +30,7 @@ use App\Models\User;
 use App\Services\AdmanService;
 use App\Services\EcfDriveService;
 use App\Services\Polos\FilaRevisaoPolos;
+use App\Services\Polos\ForaDaMetaPolos;
 use App\Services\Polos\VinculoAdmanPolos;
 use App\Support\CustId;
 use Illuminate\Http\Request;
@@ -641,6 +642,32 @@ class PolosController extends Controller
         }
 
         return response()->json(['cockpit' => $cockpit, 'financeiro' => $fin]);
+    }
+
+    /**
+     * "Empresas fora da meta" do Modo TV, tela Faturamento (TKT-0044), em JSON. Mesmo gate e
+     * mesmo `?mes` do financeiro do painel; as linhas saem do montarPolos() do Faturamento
+     * Polos, então faturamento, meta e status batem com /polos/empresas. Regras em
+     * ForaDaMetaPolos.
+     */
+    public function painelForaDaMeta(Request $request, ForaDaMetaPolos $foraDaMeta): \Illuminate\Http\JsonResponse
+    {
+        abort_unless($request->user()?->isAdmin(), 403);
+
+        $vazio = ['empresas' => [], 'resumo' => ['total' => 0, 'em_progresso' => 0, 'nao' => 0, 'com_acao' => 0]];
+
+        try {
+            $d = $this->montarPolos();
+            if ($d === null) {
+                return response()->json($vazio + ['erro' => 'Arquivo CSV POLOS MENSAL não encontrado no ECF Drive.']);
+            }
+
+            return response()->json($foraDaMeta->montar($this->linhasDaVisaoCompleta($d, comM1: false), (bool) $d['parcial'], now()) + ['erro' => null]);
+        } catch (\Throwable $e) {
+            report($e);
+
+            return response()->json($vazio + ['erro' => 'Não foi possível montar a lista agora.']);
+        }
     }
 
     /**

@@ -10,7 +10,7 @@ import {
 import { useAnunciarModoTv } from '@/hooks/useModoTv';
 import { STATUS_META, STATUS_ORDEM } from './statusMeta';
 import { montarCorDoPolo } from './poloCores';
-import FatVsMetaChart, { origemFaturamento } from './FatVsMetaChart';
+import EmpresasForaDaMetaTV from './EmpresasForaDaMetaTV';
 import { TITULO_FATURAMENTO_TOTAL, apoioDaMeta } from './rotuloFaturamento';
 import StatusDonut from './StatusDonut';
 import TarefasTV from './TarefasTV';
@@ -25,9 +25,9 @@ import TarefasTV from './TarefasTV';
  *                  anexou ao ticket: pôster próprio (TarefasTV), com cabeçalho e rodapé dele,
  *                  no lugar do cabeçalho comum. Os cartões são criados em "Metas → Tarefas do
  *                  time"; régua em lib/polosTarefas.
- *  · FATURAMENTO → faturamento total e empresas ativas, faturamento × meta POR POLO
- *                  (barras, no lugar da antiga lista de ranking) e distribuição de
- *                  status — o anel, protagonista, ocupando a coluna direita inteira.
+ *  · FATURAMENTO → faturamento total e empresas ativas, a lista "Empresas fora da meta"
+ *                  (TKT-0044, no lugar do faturamento × meta por polo; 5 por página, troca
+ *                  a cada 1 hora) e distribuição de status — o anel, ocupando a coluna direita.
  * As setas ← → alternam. Nada gira sozinho: cada tela mostra tudo de uma vez.
  *
  * ── Régua da parede (TV 50–55" a 1920×1080 ≈ 0,63 mm/px; cap-height ≈ 0,72×font-size;
@@ -116,24 +116,6 @@ function useAlturaMedida() {
     }, []);
     return [ref, h];
 }
-
-// Largura do VIEWPORT em px. As fontes do canvas (ECharts) só aceitam px, e a régua
-// tipográfica desta tela é toda em `vw` — quem quiser um "1,75vw" DENTRO do gráfico
-// precisa da largura resolvida. Viewport, não caixa medida: é determinístico e não
-// depende de o layout já ter estabilizado dentro do fullscreen.
-function useLarguraJanela() {
-    const [largura, setLargura] = useState(() => (typeof window === 'undefined' ? 1920 : window.innerWidth));
-    useEffect(() => {
-        const aoRedimensionar = () => setLargura(window.innerWidth);
-        window.addEventListener('resize', aoRedimensionar);
-        return () => window.removeEventListener('resize', aoRedimensionar);
-    }, []);
-    return largura;
-}
-
-// clamp() do CSS resolvido em JS — mesma conta (px mínimo · vw · px máximo), para levar
-// a régua da parede para dentro do canvas sem inventar uma segunda escala.
-const clampPx = (min, vw, max, largura) => Math.round(Math.min(Math.max(min, (vw / 100) * largura), max));
 
 // Literal estavel: recriado a cada render, ele entra nas deps do useMemo do StatusDonut e,
 // com notMerge, o donut refaz a animacao de entrada a cada tique do relogio (30s).
@@ -410,7 +392,6 @@ export default function ModoTV({
     const totalAtiv = useMemo(() => polosCk.reduce((s, p) => s + (Number(p.ativos) || 0), 0), [polosCk]);
     const metaFat    = Number(cockpit?.metaFaturamento) || 0;
     const pctFat     = metaFat > 0 ? Math.round((totalFat / metaFat) * 100) : 0;
-    const corPoloCk  = useMemo(() => montarCorDoPolo(polosCk), [polosCk]);
     const statusDist = cockpit?.statusDist ?? null;
     const totalStatus = Number(statusDist?.total) || 0;
     // Mês do cabeçalho POR TELA: metas são sempre do mês corrente, mas `mesRefLabel` é o mês
@@ -474,11 +455,6 @@ export default function ModoTV({
         try { window.sessionStorage.setItem('polos-painel-tv-tela', telaAtiva); } catch (_) { /* quota/priv */ }
     }, [telaAtiva]);
 
-    // Métrica do gráfico de polos. Mora aqui, e não dentro do FatVsMetaChart, porque na
-    // parede o toggle vive no cabeçalho do card — assim o canvas fica sozinho na faixa e
-    // a altura medida é dele, não dele mais um cabeçalho.
-    const [modoFat, setModoFat] = useState('faturamento');
-
     const proxima  = useCallback(() => setTela(telas[(idx + 1) % telas.length]), [telas, idx]);
     const anterior = useCallback(() => setTela(telas[(idx - 1 + telas.length) % telas.length]), [telas, idx]);
 
@@ -496,14 +472,6 @@ export default function ModoTV({
     // resolvido. Medir para DIMENSIONAR canvas é legítimo; o que nunca se decide por
     // medição é QUANTOS itens aparecem (foi isso que já escondeu polo na parede).
     const [refDonut, alturaDonut]     = useAlturaMedida();
-    const [refGrafico, alturaGrafico] = useAlturaMedida();
-    const larguraJanela               = useLarguraJanela();
-    // Teto de fonte do gráfico pela altura da FILEIRA: com muitos polos a tipografia de
-    // parede se sobreporia. O piso de 11px existe para o nome nunca sumir — com
-    // interval:0 o ECharts desenha todos, e nome apertado é melhor que polo anônimo.
-    const tetoFonteGrafico = alturaGrafico > 0 && polosCk.length > 0
-        ? Math.max(11, Math.floor((alturaGrafico / polosCk.length) * 0.42))
-        : 999;
     const gradePolos  = gradeExplicita(porPolo.length);
     const escalaPolos = escalaPorContagem(gradePolos.linhas);
 
@@ -715,51 +683,12 @@ export default function ModoTV({
                             )}
                         </div>
 
-                        {/* Faixa B — faturamento × meta POR POLO. Substitui a lista de
-                            ranking: a barra já ordena por % da meta e ainda mostra, no
-                            trilho descoberto, o quanto falta — coisa que a lista não dizia. */}
+                        {/* Faixa B — "Empresas fora da meta" (TKT-0044): quem está em progresso ou
+                            sem venda, do mais perto ao mais longe da meta, com o porquê e a
+                            ação do Analista de Conta. Recarrega junto com a parede. */}
                         <div className="flex min-h-0 flex-col rounded-2xl border border-white/[0.1] bg-white/[0.03] px-[20px] py-[14px]"
                              style={{ gridColumn: 1, gridRow: 2 }}>
-                            <div className="flex shrink-0 items-baseline justify-between gap-[12px]">
-                                <h2 className="uppercase leading-none tracking-[0.14em] text-white/45" style={{ fontSize: FT.rotulo }}>Faturamento vs meta</h2>
-                                <span className="truncate leading-[1.2] text-white/30" style={{ fontSize: FT.rotulo }}>
-                                    {origemFaturamento(cockpit?.fonteFaturamento, parcial)}
-                                </span>
-                            </div>
-                            {/* Toggle no cabeçalho do CARD, não dentro do gráfico: assim o canvas
-                                fica sozinho na faixa e a altura medida é só dele. */}
-                            <div className="mt-[10px] flex shrink-0 items-center gap-[8px]">
-                                {[
-                                    { key: 'faturamento', label: 'Faturamento' },
-                                    { key: 'cobertura',   label: 'Cobertura da meta' },
-                                ].map((t) => (
-                                    <button key={t.key} type="button" onClick={() => setModoFat(t.key)}
-                                            className={cn('rounded-lg px-[12px] py-[5px] uppercase leading-none tracking-[0.12em] transition-colors',
-                                                modoFat === t.key ? 'bg-ecf-yellow font-semibold text-black' : 'border border-white/[0.1] text-white/40 hover:text-white/70')}
-                                            style={{ fontSize: FT.rotulo }}>
-                                        {t.label}
-                                    </button>
-                                ))}
-                            </div>
-                            {/* Medir a caixa aqui é legítimo — canvas precisa de px resolvido.
-                                O que NÃO se decide por medição é quantos polos aparecem: a
-                                lista vai inteira para o ECharts, que divide a altura entre
-                                todos. Nenhum polo some porque a faixa ficou baixa. */}
-                            <div ref={refGrafico} className="mt-[10px] min-h-0 flex-1">
-                                {alturaGrafico > 80 && (
-                                    <FatVsMetaChart
-                                        polos={polosCk}
-                                        corDoPolo={corPoloCk}
-                                        parede
-                                        modo={modoFat}
-                                        altura={alturaGrafico}
-                                        fonteCategoria={Math.min(clampPx(14, 1.75, 34, larguraJanela), tetoFonteGrafico)}
-                                        fonteEixo={clampPx(11, 1.1, 21, larguraJanela)}
-                                        fonteValor={Math.min(clampPx(14, 1.6, 31, larguraJanela), tetoFonteGrafico)}
-                                        interativo={false}
-                                    />
-                                )}
-                            </div>
+                            <EmpresasForaDaMetaTV mes={cockpit?.mesSelecionado ?? null} recarga={atualizadoEm.getTime()} />
                         </div>
                     </div>
                 )}

@@ -1750,6 +1750,8 @@ Route::middleware(['auth', 'verified'])->prefix('mlb')->name('mlb.')->group(func
     Route::get('/polos-painel', [PolosController::class, 'painel'])->name('polos-painel');
     // Camada financeira do Painel (JSON assíncrono, admin-only — gate em painelFinanceiro).
     Route::get('/polos-painel/financeiro', [PolosController::class, 'painelFinanceiro'])->name('polos-painel.financeiro');
+    // Lista "Empresas fora da meta" do Modo TV (TKT-0044) — JSON, admin-only como o financeiro.
+    Route::get('/polos-painel/fora-da-meta', [PolosController::class, 'painelForaDaMeta'])->name('polos-painel.fora-da-meta');
     // Lista enxuta dos sellers em JSON, sem a ficha (TKT-0022): leitura por máquina (ler_tela do
     // MCP). Gate operacional do painel; financeiro só p/ quem abre /polos/empresas.
     Route::get('/polos-painel/sellers', [PolosController::class, 'painelSellers'])->name('polos-painel.sellers');

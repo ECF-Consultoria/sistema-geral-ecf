@@ -223,6 +223,16 @@ Schedule::command('polos:decola-status --apply')
     ->withoutOverlapping(60)
     ->appendOutputTo(storage_path('logs/polos-decola.log'));
 
+// Anúncios ativos no ML (TKT-0044): o total de cada empresa dos polos com conta conectada, para
+// o motivo "Seller com poucos produtos" do Modo TV. Uma chamada por empresa, mesmo universo do
+// Decola, depois dele.
+Schedule::command('polos:anuncios-ativos --apply')
+    ->dailyAt('08:40')
+    ->timezone('America/Sao_Paulo')
+    ->name('polos-anuncios-ativos')
+    ->withoutOverlapping(60)
+    ->appendOutputTo(storage_path('logs/polos-anuncios-ativos.log'));
+
 // Sync direto ML (D-1) — roda às 11:05 logo após o adman:sync, enquanto migração está em curso
 // Só processa empresas com token OAuth ativo; as demais seguem via Adman
 Schedule::command('ml:sync')
