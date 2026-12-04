@@ -35,4 +35,11 @@ return [
     // quando a mensagem parte de automação e não do atendente humano.
     'origin' => env('DIGISAC_ORIGIN', 'bot'),
 
+    // Conexões onde ficam os grupos de clientes (TKT-0045), ids separados por vírgula.
+    // Padrão: "Whatsapp Polos" e "Whatspp Mentoria Comercial" (nomes como estão na Digisac).
+    'conexoes_clientes' => array_values(array_filter(array_map('trim', explode(',', (string) env(
+        'DIGISAC_CONEXOES_CLIENTES',
+        'f2597b4d-c069-46af-9b8d-a4b80400dc28,12ef59bf-18d3-4595-8506-fb0946268fb0',
+    ))))),
+
 ];

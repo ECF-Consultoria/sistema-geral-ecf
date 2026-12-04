@@ -10,9 +10,16 @@ use RuntimeException;
 /**
  * Cliente HTTP da API Digisac — v15.5.
  *
- * Encapsula 2 endpoints usados hoje pelo módulo NPS WhatsApp:
- *  - GET  /api/v1/whatsapp/groups/service/{serviceId} — lista grupos de uma conexão
- *  - POST /api/v1/messages                            — envia texto para um contactId (grupo ou individual)
+ * Endpoints usados:
+ *  - GET  /api/v1/contacts (isGroup)               — grupos de uma conexão, paginado (NPS e TKT-0045)
+ *  - POST /api/v1/messages                         — envia texto para um contactId (grupo ou individual)
+ *  - GET  /api/v1/contacts/{id} (include groups)   — em quais grupos um contato está
+ *  - POST /api/v1/contacts/{grupo}/add-members     — adiciona participantes ({contactId|null, number})
+ *  - POST /api/v1/contacts/{grupo}/remove-members  — remove participantes (contactIds)
+ *
+ * A rota antiga GET /api/v1/whatsapp/groups/service/{id} responde 404 ("Route not found")
+ * na conta da ECF (conferido em 04/12/2026); os grupos vêm de /contacts com isGroup = true.
+ * Os caminhos de membros são os mesmos que a tela da Digisac usa (não estão na doc pública).
  *
  * Configuração vem de `config/digisac.php` (base_url, token, timeout, origin).
  * Erros HTTP não-2xx lançam RuntimeException com contexto de status e body para
@@ -34,69 +41,186 @@ class DigisacClient
     ) {}
 
     /**
-     * Lista grupos WhatsApp de uma conexão específica.
+     * Lista grupos WhatsApp de uma conexão específica, no shape `{id, name, raw}` que a UI
+     * de mapeamento do NPS consome (`raw` = o grupo normalizado de gruposDaConexao).
      *
-     * A API Digisac retorna contatos com `isGroup: true` — este método já filtra
-     * e devolve apenas grupos, no shape reduzido `{id, name}` que a UI de
-     * mapeamento consome (evita expor payload completo).
-     *
-     * @return array<int, array{id: string, name: string, raw?: array}>
+     * @return array<int, array{id: string, name: string, raw: array}>
      * @throws RuntimeException quando token/base_url ausentes ou API responde erro
      */
     public function listGroups(string $serviceId): array
     {
-        $this->guardCredentials();
+        return array_map(
+            fn (array $g) => ['id' => $g['id'], 'name' => $g['name'], 'raw' => $g],
+            $this->gruposDaConexao($serviceId),
+        );
+    }
 
+    /**
+     * Todos os grupos (não arquivados) de uma conexão, já normalizados. A Digisac pagina em
+     * 100; a conexão "Whatsapp Polos" tinha 629 grupos e a "Mentoria" 1.273 em 04/12/2026.
+     *
+     * `jid` é o id do grupo no WhatsApp: o MESMO grupo aparece uma vez em cada conexão da ECF
+     * que participa dele, com `id` (contactId) diferente. `ecf_admin` é o número DAQUELA
+     * conexão ser admin (ou superadmin, o criador) — só admin adiciona quando o grupo restringe.
+     *
+     * @return array<int, array{id: string, name: string, service_id: string, jid: string, ecf_admin: bool, ecf_no_grupo: bool, so_admin_adiciona: ?bool, convite: ?string, ultima_mensagem: ?string}>
+     */
+    public function gruposDaConexao(string $serviceId): array
+    {
         if (trim($serviceId) === '') {
             throw new RuntimeException('[Digisac] serviceId obrigatorio para listar grupos');
         }
 
-        $url = $this->resolveBaseUrl() . '/api/v1/whatsapp/groups/service/' . rawurlencode($serviceId);
+        $grupos = [];
+        for ($pagina = 1, $ultima = 1; $pagina <= $ultima && $pagina <= 200; $pagina++) {
+            $json = $this->chamar('GET', '/contacts', ['query' => json_encode([
+                'where'      => ['serviceId' => $serviceId, 'isGroup' => true, 'archivedAt' => null],
+                'attributes' => ['id', 'name', 'serviceId', 'idFromService', 'lastMessageAt', 'data'],
+                'order'      => [['name', 'ASC']],
+                'page'       => $pagina,
+                'perPage'    => 100,
+            ])]);
+            $ultima = max(1, (int) ($json['lastPage'] ?? 1));
+
+            foreach ($json['data'] ?? [] as $c) {
+                if (! is_array($c) || (string) ($c['id'] ?? '') === '') {
+                    continue;
+                }
+                $d       = is_array($c['data'] ?? null) ? $c['data'] : [];
+                $ajustes = is_array($d['groupSettings'] ?? null) ? $d['groupSettings'] : [];
+                $nome    = trim((string) ($c['name'] ?? ''));
+
+                $grupos[] = [
+                    'id'                => (string) $c['id'],
+                    'name'              => $nome !== '' ? $nome : '(sem nome)',
+                    'service_id'        => (string) ($c['serviceId'] ?? $serviceId),
+                    'jid'               => (string) ($d['jidId'] ?? $c['idFromService'] ?? $c['id']),
+                    'ecf_admin'         => ! empty($d['isAdmin']) || ! empty($d['isSuperAdmin']),
+                    'ecf_no_grupo'      => (bool) ($d['isOnGroup'] ?? true),
+                    'so_admin_adiciona' => array_key_exists('onlyAdminCanAddMembers', $ajustes) ? (bool) $ajustes['onlyAdminCanAddMembers'] : null,
+                    'convite'           => $ajustes['inviteUrl'] ?? null,
+                    'ultima_mensagem'   => $c['lastMessageAt'] ?? null,
+                ];
+            }
+        }
+
+        return $grupos;
+    }
+
+    /**
+     * Conexões da conta (id → nome), inclusive as arquivadas.
+     *
+     * @return array<string, string>
+     */
+    public function conexoes(): array
+    {
+        $json = $this->chamar('GET', '/services', ['perPage' => 100]);
+        $saida = [];
+        foreach ($json['data'] ?? [] as $s) {
+            if (is_array($s) && (string) ($s['id'] ?? '') !== '') {
+                $saida[(string) $s['id']] = (string) ($s['name'] ?? $s['id']);
+            }
+        }
+
+        return $saida;
+    }
+
+    /**
+     * O contato (não grupo) com este número na conexão, ou null se a conexão nunca falou com ele.
+     *
+     * @return array{id: string, nome: string, numero: string}|null
+     */
+    public function contatoPorNumero(string $serviceId, string $numero): ?array
+    {
+        $json = $this->chamar('GET', '/contacts', ['query' => json_encode([
+            'where'      => ['serviceId' => $serviceId, 'isGroup' => false, 'data.number' => ['$iLike' => $numero]],
+            'attributes' => ['id', 'name', 'data'],
+            'perPage'    => 5,
+        ])]);
+
+        foreach ($json['data'] ?? [] as $c) {
+            if (is_array($c) && (string) ($c['data']['number'] ?? '') === $numero && (string) ($c['id'] ?? '') !== '') {
+                return ['id' => (string) $c['id'], 'nome' => (string) ($c['name'] ?? ''), 'numero' => $numero];
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Ids (contactId) dos grupos de que o contato participa — na conexão dele.
+     *
+     * @return array<int, string>
+     */
+    public function gruposDoContato(string $contactId): array
+    {
+        $json = $this->chamar('GET', '/contacts/' . rawurlencode($contactId), ['query' => json_encode([
+            'include' => [['model' => 'groups', 'attributes' => ['id']]],
+        ])]);
+
+        return array_values(array_filter(array_map(
+            fn ($g) => is_array($g) ? (string) ($g['id'] ?? '') : '',
+            $json['groups'] ?? [],
+        )));
+    }
+
+    /**
+     * Adiciona participantes a um grupo. `contactId` null = número que a conexão ainda não
+     * tem como contato (a Digisac aceita só o número, como na tela dela).
+     *
+     * @param  array<int, array{contactId: ?string, number: string}>  $membros
+     * @return array<int, array<string, mixed>>  um item por membro: `success` e, na falha, `failReason`
+     */
+    public function adicionarMembros(string $grupoId, array $membros): array
+    {
+        return $this->alterarMembros('add-members', $grupoId, array_values($membros));
+    }
+
+    /**
+     * Remove participantes de um grupo.
+     *
+     * @param  array<int, string>  $contactIds
+     * @return array<int, array<string, mixed>>  um item por membro: `success` e, na falha, `failReason`
+     */
+    public function removerMembros(string $grupoId, array $contactIds): array
+    {
+        return $this->alterarMembros('remove-members', $grupoId, array_values($contactIds));
+    }
+
+    private function alterarMembros(string $acao, string $grupoId, array $corpo): array
+    {
+        if (trim($grupoId) === '' || $corpo === []) {
+            throw new RuntimeException("[Digisac] {$acao}: grupo e membros obrigatorios");
+        }
+
+        $json = $this->chamar('POST', '/contacts/' . rawurlencode($grupoId) . '/' . $acao, $corpo);
+
+        return array_is_list($json) ? $json : [$json];
+    }
+
+    /**
+     * GET (query string) ou POST (JSON) na API v1. Erro HTTP ou de conexão vira
+     * RuntimeException com o status e o começo do corpo.
+     */
+    private function chamar(string $metodo, string $caminho, array $dados = []): array
+    {
+        $this->guardCredentials();
+        $url = $this->resolveBaseUrl() . '/api/v1' . $caminho;
 
         try {
-            $response = Http::withToken($this->resolveToken())
-                ->timeout($this->resolveTimeout())
-                ->acceptJson()
-                ->get($url);
+            $req = Http::withToken($this->resolveToken())->timeout($this->resolveTimeout())->acceptJson();
+            $response = $metodo === 'GET' ? $req->get($url, $dados) : $req->asJson()->post($url, $dados);
         } catch (ConnectionException $e) {
-            throw new RuntimeException('[Digisac] falha de conexao ao listar grupos: ' . $e->getMessage(), 0, $e);
+            throw new RuntimeException("[Digisac] falha de conexao em {$metodo} {$caminho}: " . $e->getMessage(), 0, $e);
         }
 
         if ($response->failed()) {
-            $status = $response->status();
-            $body   = $this->truncateForError($response->body());
-            throw new RuntimeException("[Digisac] listGroups HTTP {$status}: {$body}");
+            throw new RuntimeException("[Digisac] {$metodo} {$caminho} HTTP {$response->status()}: " . $this->truncateForError($response->body()));
         }
 
         $json = $response->json();
-        // A resposta pode vir como array direto ou dentro de `data` — normalizamos.
-        $items = is_array($json)
-            ? ($json['data'] ?? $json ?? [])
-            : [];
 
-        $groups = [];
-        foreach ($items as $item) {
-            if (! is_array($item)) {
-                continue;
-            }
-            // isGroup=true é o marcador oficial de grupo WhatsApp.
-            $isGroup = (bool) ($item['isGroup'] ?? false);
-            if (! $isGroup) {
-                continue;
-            }
-            $id   = (string) ($item['id'] ?? '');
-            $name = (string) ($item['name'] ?? '');
-            if ($id === '') {
-                continue;
-            }
-            $groups[] = [
-                'id'   => $id,
-                'name' => $name !== '' ? $name : '(sem nome)',
-                'raw'  => $item,
-            ];
-        }
-
-        return $groups;
+        return is_array($json) ? $json : [];
     }
 
     /**
