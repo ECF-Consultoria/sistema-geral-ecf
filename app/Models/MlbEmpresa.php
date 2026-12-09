@@ -314,6 +314,12 @@ class MlbEmpresa extends Model implements ContaMercadoLivre
         return $this->hasOne(PoloDecolaStatus::class, 'mlb_empresa_id');
     }
 
+    /** Última leitura do ML para Central de Promoção, ME1 e Places (TKT-0050). */
+    public function automaticosMl(): HasOne
+    {
+        return $this->hasOne(PoloAutomaticosMl::class, 'mlb_empresa_id');
+    }
+
     /** Normaliza um array de SKUs — mantém apenas itens com sku preenchido. */
     public static function normalizaSkus(?array $raw): array
     {

@@ -389,6 +389,7 @@ class PolosController extends Controller
             ->with([
                 'responsavel:id,name',
                 'decolaMl',
+                'automaticosMl',
                 'implementacao',
                 'implementacao.responsavel:id,name',
                 'implementacao.linkEnviadoPor:id,name',
@@ -488,6 +489,9 @@ class PolosController extends Controller
                     // true = o Mercado Livre confirma o Decola ativo (leitura fresca do
                     // polos:decola-status, TKT-0013): a tela mostra o selo "automático".
                     'decola_ml_ativo'          => (bool) $e->decolaMl?->ativoEFresco(),
+                    // TKT-0050: o ML confirma Central de Promoção / ME1 / Places (leitura fresca das
+                    // 08:50). Acende o selo "automático" na célula; o valor é o da ficha.
+                    'auto_ml'                  => $e->automaticosMl?->paraTela(),
                     'campanha_criada'          => $impl ? (bool) $impl->campanha_criada : null,
                     'central_promocao'         => $impl?->central_promocao,
                     'contextos_logistica'      => $impl?->contextos_logistica,

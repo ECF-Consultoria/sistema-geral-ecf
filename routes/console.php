@@ -233,6 +233,16 @@ Schedule::command('polos:anuncios-ativos --apply')
     ->withoutOverlapping(60)
     ->appendOutputTo(storage_path('logs/polos-anuncios-ativos.log'));
 
+// Central de Promoção, ME1 e Places automáticos (TKT-0050): o ML confirma → a ficha sobe para
+// "Sim"/"Ativo" (nunca rebaixa). Mesmo universo do Decola, depois dos anúncios ativos. Por
+// empresa: a preferência de envio + as campanhas da Central (em paralelo, DadosMeliPolos).
+Schedule::command('polos:automaticos-ml --apply')
+    ->dailyAt('08:50')
+    ->timezone('America/Sao_Paulo')
+    ->name('polos-automaticos-ml')
+    ->withoutOverlapping(60)
+    ->appendOutputTo(storage_path('logs/polos-automaticos-ml.log'));
+
 // Sync direto ML (D-1) — roda às 11:05 logo após o adman:sync, enquanto migração está em curso
 // Só processa empresas com token OAuth ativo; as demais seguem via Adman
 Schedule::command('ml:sync')

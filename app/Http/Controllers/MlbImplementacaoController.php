@@ -1134,7 +1134,9 @@ class MlbImplementacaoController extends Controller
             if (is_array($produtos) && !$impl->me1_manual) {
                 $excede = MlbImplementacao::planilhaExcedeMercadoEnvios($produtos);
 
-                if ($excede && $impl->me1 !== 'Precisa de ME1') {
+                // "Ativo" não volta para "Precisa de ME1": o ME1 já está ligado na conta (o
+                // polos:automaticos-ml marca "Ativo" quando o ML confirma, TKT-0050).
+                if ($excede && ! in_array($impl->me1, ['Precisa de ME1', 'Ativo'], true)) {
                     $impl->update(['me1' => 'Precisa de ME1']);
                     activity('implementacao')
                         ->withProperties(['empresa' => $impl->empresa->nome])

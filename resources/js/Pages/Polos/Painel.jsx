@@ -779,9 +779,10 @@ export default function PolosPainel({
             anuncios_ativos:     { key: 'anuncios_ativos', label: 'Anúncios ativos (ML)', type: 'number', filter: false, accessor: (e) => e.anuncios_ativos?.ativos ?? null },
             decola:              { key: 'decola', label: 'Decola', accessor: (e) => e.decola },
             campanha_criada:     { key: 'campanha_criada', label: 'Campanha', accessor: (e) => (e.campanha_criada === true ? 'Sim' : e.campanha_criada === false ? 'Não' : null) },
-            central_promocao:    { key: 'central_promocao', label: 'Central de Promoção', accessor: (e) => e.central_promocao },
+            // TKT-0050: ⟳ = o Mercado Livre confirma e o sistema marca sozinho às 08:50 (nunca rebaixa).
+            central_promocao:    { key: 'central_promocao', label: 'Central de Promoção ⟳', dica: DICA_AUTO_ML.central_promocao, accessor: (e) => e.central_promocao },
             contextos_logistica: { key: 'contextos_logistica', label: 'Contextos logística', accessor: (e) => e.contextos_logistica },
-            me1:                 { key: 'me1', label: 'ME1', accessor: (e) => e.me1 },
+            me1:                 { key: 'me1', label: 'ME1 ⟳', dica: DICA_AUTO_ML.me1, accessor: (e) => e.me1 },
             integradora:         { key: 'integradora', label: 'Integradora', accessor: (e) => e.integradora },
             // ── Respostas do CLIENTE no link do Onboarding (somente leitura) ──
             // O accessor devolve a resposta CRUA (é a identidade do filtro); `format` encurta
@@ -795,7 +796,7 @@ export default function PolosPainel({
             // Opção "jardinagem/otimização de anúncios" marcada pelo cliente abaixo da Planilha
             // de Produtos (TKT-0010). 'Sim' ou vazio — desmarcado não quer dizer "não quer".
             jardinagem:          { key: 'jardinagem', label: 'Jardinagem', accessor: (e) => e.jardinagem, format: (v) => (v === VAZIO ? '(Não marcou)' : v) },
-            places:              { key: 'places', label: 'Places', accessor: (e) => e.places },
+            places:              { key: 'places', label: 'Places ⟳', dica: DICA_AUTO_ML.places, accessor: (e) => e.places },
             erp:                 { key: 'erp', label: 'ERP', accessor: (e) => e.erp },
         };
         if (isAdmin) {
@@ -1974,7 +1975,7 @@ function ThFiltro({ col, af, alignRight = false }) {
     const filterable = col.filter !== false;
     const sortable = col.sortable !== false;
     return (
-        <th className={cn(TH, alignRight && 'text-right')}>
+        <th className={cn(TH, alignRight && 'text-right')} title={col.dica}>
             <ColumnFilter
                 label={col.label} type={col.type ?? 'text'} filterable={filterable} sortable={sortable}
                 getOptions={() => af.optionsFor(col.key)}
@@ -2075,6 +2076,23 @@ function SeloDecolaMl() {
     );
 }
 
+// Central de Promoção, ME1 e Places automáticos (TKT-0050): mesma ideia do Decola, às 08:50.
+// O selo só aparece quando a leitura do dia confirmou; os outros valores (Solicitado, Em
+// contratação, Falta certificado A1...) seguem manuais.
+const DICA_AUTO_ML = {
+    central_promocao: 'Automático: quando algum anúncio está numa campanha da Central de Promoções do Mercado Livre (as criadas pelo próprio seller não contam), o sistema marca "Sim" todo dia às 08:50. Os outros valores continuam manuais.',
+    me1:              'Automático: quando o Mercado Livre mostra o ME1 habilitado na conta, o sistema marca "Ativo" todo dia às 08:50. Os outros valores continuam manuais.',
+    places:           'Automático: quando o Mercado Livre mostra o Places (Agências) ativo na conta, o sistema marca "Ativo" todo dia às 08:50. Os outros valores continuam manuais.',
+};
+
+function SeloAutomaticoMl({ titulo }) {
+    return (
+        <span className="mt-1 block whitespace-nowrap text-[10px] font-medium text-emerald-300/80" title={titulo}>
+            automático · Mercado Livre
+        </span>
+    );
+}
+
 // ─── Linha ──────────────────────────────────────────────────────────────────────────
 // memo(): sem ele, qualquer estado do painel (uma tecla na busca, uma caixa marcada, uma
 // célula salva) redesenhava as ~180 linhas x ~32 colunas. Com as props estáveis acima, só a
@@ -2150,7 +2168,7 @@ const LinhaPainel = memo(function LinhaPainel({ e, selecionada, onToggleSel, len
         publicacao: <td className={td}><div className="min-w-[130px]"><EditSelect e={e} campo="publicacao" opcoes={opcoes.publicacao} presentes={valoresPresentes.publicacao} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
         decola: <td className={td}><div className="min-w-[140px]"><EditSelect e={e} campo="decola" opcoes={opcoes.decola} presentes={valoresPresentes.decola} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} />{e.decola_ml_ativo && <SeloDecolaMl />}</div></td>,
         campanha_criada: <td className={td}><EditToggle e={e} campo="campanha_criada" onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} /></td>,
-        central_promocao: <td className={td}><div className="min-w-[150px]"><EditSelect e={e} campo="central_promocao" opcoes={opcoes.central_promocao} presentes={valoresPresentes.central_promocao} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
+        central_promocao: <td className={td}><div className="min-w-[150px]"><EditSelect e={e} campo="central_promocao" opcoes={opcoes.central_promocao} presentes={valoresPresentes.central_promocao} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} />{e.auto_ml?.central_promocao && <SeloAutomaticoMl titulo={DICA_AUTO_ML.central_promocao} />}</div></td>,
         // Observação escrita pelo CLIENTE no link do Onboarding — somente leitura, como as
         // demais respostas dele. A célula mostra o começo truncado; clicar abre o painel
         // com o texto inteiro (ver CelObs).
@@ -2160,10 +2178,10 @@ const LinhaPainel = memo(function LinhaPainel({ e, selecionada, onToggleSel, len
 
         // ── Logística ──
         contextos_logistica: <td className={td}><div className="min-w-[240px]"><EditText e={e} campo="contextos_logistica" onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} placeholder="anotação…" wide /></div></td>,
-        me1: <td className={td}><div className="min-w-[160px]"><EditSelect e={e} campo="me1" opcoes={opcoes.me1} presentes={valoresPresentes.me1} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
+        me1: <td className={td}><div className="min-w-[160px]"><EditSelect e={e} campo="me1" opcoes={opcoes.me1} presentes={valoresPresentes.me1} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} />{e.auto_ml?.me1 && <SeloAutomaticoMl titulo={DICA_AUTO_ML.me1} />}</div></td>,
         integradora: <td className={td}><div className="min-w-[130px]"><EditSelect e={e} campo="integradora" opcoes={opcoes.integradora} presentes={valoresPresentes.integradora} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
         produtos_perfil: <td className={td}><CelResposta valor={e.produtos_perfil} curto={PERFIL_PRODUTOS_CURTO} /></td>,
-        places: <td className={td}><div className="min-w-[150px]"><EditSelect e={e} campo="places" opcoes={opcoes.places} presentes={valoresPresentes.places} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
+        places: <td className={td}><div className="min-w-[150px]"><EditSelect e={e} campo="places" opcoes={opcoes.places} presentes={valoresPresentes.places} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} />{e.auto_ml?.places && <SeloAutomaticoMl titulo={DICA_AUTO_ML.places} />}</div></td>,
         erp: <td className={td}><div className="min-w-[130px]"><EditSelect e={e} campo="erp" opcoes={opcoes.erp} presentes={valoresPresentes.erp} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
 
         // ── Financeiro (admin) — uma célula por chave; ver CelulaFinanceira ──
