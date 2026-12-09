@@ -35,13 +35,14 @@ class PolosPpaController extends Controller
         // mesma): em andamento, a fazer, concluído — ver
         // `Ppa::scopeOrdenadoPorAtencao`.
         // Mesmos filtros da lista de carteira — a tela é a mesma componente.
-        $filtros = Ppa::filtrosDaLista($request->only('situacao', 'ordem'));
+        $filtros = Ppa::filtrosDaLista($request->only('situacao', 'ordem', 'busca'));
 
         $query = Ppa::with(['mlbEmpresa', 'mentor', 'tasks'])
             ->doEscopo(Ppa::ESCOPO_POLOS)
             ->comContagemDeTarefas()
             ->comUltimaAtividade()
             ->daSituacao($filtros['situacao'])
+            ->daBusca($filtros['busca'])
             ->ordenadoPorAtencao($filtros['ordem']);
 
         // Sem recorte por `mentor_id` (TKT-0039): no Polos qualquer analista edita

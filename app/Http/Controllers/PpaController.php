@@ -26,7 +26,7 @@ class PpaController extends Controller
         // Situação e ordem vêm da URL e são aplicadas no BANCO, não na página:
         // a lista pagina de 20 em 20, e recortar só o que chegou mostraria 3
         // vencidos para quem tem 19 espalhados pelas páginas seguintes.
-        $filtros = Ppa::filtrosDaLista($request->only('situacao', 'ordem'));
+        $filtros = Ppa::filtrosDaLista($request->only('situacao', 'ordem', 'busca'));
 
         // `tasks` carregado porque a lista DESENHA o quadro de cada plano agora,
         // e não só a contagem — é o mesmo componente que o Portal do Cliente usa.
@@ -35,6 +35,7 @@ class PpaController extends Controller
             ->comContagemDeTarefas()
             ->comUltimaAtividade()
             ->daSituacao($filtros['situacao'])
+            ->daBusca($filtros['busca'])
             ->ordenadoPorAtencao($filtros['ordem']);
 
         // Ajuste UAT 2026-07-07: qualquer user não-admin só vê PPAs que ELE

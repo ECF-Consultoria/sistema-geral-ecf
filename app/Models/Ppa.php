@@ -285,10 +285,53 @@ class Ppa extends Model
         $situacao = $entrada['situacao'] ?? null;
         $ordem    = $entrada['ordem'] ?? null;
 
+        // Busca por texto (TKT-0054): vai ao banco junto dos filtros, porque a lista
+        // pagina de 20 em 20 e o plano procurado quase nunca está na página aberta.
+        $busca = mb_substr(trim((string) ($entrada['busca'] ?? '')), 0, 100);
+
         return [
             'situacao' => in_array($situacao, self::SITUACOES, true) ? $situacao : null,
             'ordem'    => in_array($ordem, self::ORDENS, true) ? $ordem : null,
+            'busca'    => $busca !== '' ? $busca : null,
         ];
+    }
+
+    /**
+     * Busca da lista de PPA (TKT-0054): nome da empresa, Cust ID, título do plano,
+     * quem fez o plano e título das tarefas — em TODAS as páginas.
+     *
+     * O Cust ID mora em lugares diferentes por escopo: `mlb_empresas.cust_id` no
+     * Polos e `companies.ml_store_id` (o Seller ID do ML) na carteira. Para ele só
+     * os dígitos contam, então "Cust 3712129094" e "3712129094" acham o mesmo.
+     */
+    public function scopeDaBusca($query, ?string $termo)
+    {
+        $termo = trim((string) $termo);
+        if ($termo === '') {
+            return $query;
+        }
+
+        $like    = '%'.$termo.'%';
+        $digitos = preg_replace('/\D+/', '', $termo);
+        $cust    = strlen($digitos) >= 4 ? '%'.$digitos.'%' : null;
+
+        return $query->where(function ($q) use ($like, $cust) {
+            $q->where('title', 'like', $like)
+                ->orWhereHas('company', function ($c) use ($like, $cust) {
+                    $c->where('name', 'like', $like);
+                    if ($cust) {
+                        $c->orWhere('ml_store_id', 'like', $cust);
+                    }
+                })
+                ->orWhereHas('mlbEmpresa', function ($e) use ($like, $cust) {
+                    $e->where('nome', 'like', $like);
+                    if ($cust) {
+                        $e->orWhere('cust_id', 'like', $cust);
+                    }
+                })
+                ->orWhereHas('mentor', fn ($m) => $m->where('name', 'like', $like))
+                ->orWhereHas('tasks', fn ($t) => $t->where('title', 'like', $like));
+        });
     }
 
     /**

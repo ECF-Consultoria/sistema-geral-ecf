@@ -136,7 +136,8 @@ export default function PpaIndex({ ppas, companies, escopo = 'geral', rotas, fil
         setTarefasPorPlano(Object.fromEntries(linhas.map((p) => [p.id, p.tarefas ?? []])));
     }, [linhas]);
 
-    const [busca, setBusca] = useState('');
+    // TKT-0054: a busca vai ao servidor (todas as páginas), com nome da empresa e Cust ID.
+    const [busca, setBusca] = useState(filtros.busca ?? '');
     const [concluidosAbertos, setConcluidosAbertos] = useState(false);
     const [open, setOpen] = useState(false);
     const [editOpen, setEditOpen] = useState(false);
@@ -158,6 +159,7 @@ export default function PpaIndex({ ppas, companies, escopo = 'geral', rotas, fil
         const p = { ...extra };
         if (f.situacao) p.situacao = f.situacao;
         if (f.ordem) p.ordem = f.ordem;
+        if (f.busca?.trim()) p.busca = f.busca.trim();
         return p;
     };
 
@@ -165,16 +167,24 @@ export default function PpaIndex({ ppas, companies, escopo = 'geral', rotas, fil
     // da lista inteira quase nunca existe na lista filtrada, e cair numa página
     // vazia parece resultado nenhum.
     const aplicar = (mudanca) => {
-        const proximo = { situacao, ordem, ...mudanca };
+        const proximo = { situacao, ordem, busca, ...mudanca };
         setSituacao(proximo.situacao);
         setOrdem(proximo.ordem);
 
-        router.get(route(R.index), paramsDe(proximo), { preserveScroll: true, replace: true });
+        router.get(route(R.index), paramsDe(proximo), { preserveScroll: true, preserveState: true, replace: true });
     };
 
     const limparFiltros = () => aplicar({ situacao: '', ordem: '' });
 
-    const irParaPagina = (page) => router.get(route(R.index), paramsDe({ situacao, ordem }, { page }));
+    const irParaPagina = (page) => router.get(route(R.index), paramsDe({ situacao, ordem, busca }, { page }));
+
+    // A busca espera a pessoa parar de digitar antes de ir ao servidor, e volta à
+    // página 1 (o resultado da busca quase nunca tem a página 7).
+    useEffect(() => {
+        if (busca.trim() === (filtros.busca ?? '')) return undefined;
+        const t = setTimeout(() => aplicar({ busca }), 400);
+        return () => clearTimeout(t);
+    }, [busca]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // ─── Os planos, anotados com o grupo ────────────────────────────────────
     // Olha as tarefas COMO CHEGARAM do servidor, e não o estado vivo: se
@@ -194,6 +204,12 @@ export default function PpaIndex({ ppas, companies, escopo = 'geral', rotas, fil
     })), [linhas]);
 
     const [abertos, setAbertos] = useState(() => abertosPorPadrao(planos));
+
+    // A busca recarrega a lista sem remontar a tela (o campo não perde o foco), então
+    // os planos abertos são recalculados quando chega o resultado de uma busca nova.
+    useEffect(() => {
+        setAbertos(abertosPorPadrao(planos));
+    }, [filtros.busca]); // eslint-disable-line react-hooks/exhaustive-deps
 
     const alternar = (id) => setAbertos((atual) => {
         const proximo = new Set(atual);
@@ -229,31 +245,15 @@ export default function PpaIndex({ ppas, companies, escopo = 'geral', rotas, fil
     }, []);
 
     // ─── Busca ──────────────────────────────────────────────────────────────
-    // Varre a PÁGINA atual — o mesmo alcance que os olhos tinham na lista, sem
-    // prometer um resultado global que a paginação não entrega. Casa no plano,
-    // na empresa, no responsável E no título das tarefas: com muitos planos, a
-    // pessoa lembra da tarefa, não do nome do plano.
-    const termo = busca.trim().toLowerCase();
-
-    const filtrados = useMemo(() => {
-        if (!termo) return planos;
-
-        return planos.filter((p) => {
-            const cabecalho = `${p.titulo} ${p.empresa ?? ''} ${p.responsavel ?? ''}`.toLowerCase();
-            if (cabecalho.includes(termo)) return true;
-
-            return (tarefasPorPlano[p.id] ?? []).some(
-                (t) => `${t.titulo} ${t.descricao ?? ''}`.toLowerCase().includes(termo),
-            );
-        });
-    }, [planos, termo, tarefasPorPlano]);
+    // Feita no servidor (`Ppa::scopeDaBusca`): a lista que chega já é o resultado.
+    const filtrados = planos;
 
     const secoes = useMemo(() => seccionar(filtrados, { ordenar: false }), [filtrados]);
 
     const totais = useMemo(() => totaisDosPlanos(planos, tarefasPorPlano), [planos, tarefasPorPlano]);
 
     const vazio = linhas.length === 0;
-    const nadaNaBusca = !vazio && filtrados.length === 0;
+    const buscando = Boolean((filtros.busca ?? '').trim());
 
     // Filtrar por "Concluídos" e receber a gaveta FECHADA seria uma tela vazia
     // com o contador dizendo que há 12: a seção recolhida existe para tirar do
@@ -404,12 +404,12 @@ export default function PpaIndex({ ppas, companies, escopo = 'geral', rotas, fil
                 {/* ═══ Busca, filtros e o botão de criar ═══════════════════ */}
                 <div className="flex items-center justify-between gap-3 flex-wrap">
                     <div className="flex items-center gap-2 flex-wrap flex-1 min-w-[220px]">
-                        <div className="relative w-full max-w-[250px]">
+                        <div className="relative w-full max-w-[300px]">
                             <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-white/30" />
                             <Input
                                 value={busca}
                                 onChange={(e) => setBusca(e.target.value)}
-                                placeholder="Buscar plano ou tarefa..."
+                                placeholder="Buscar empresa, Cust ID, plano ou tarefa..."
                                 className="h-9 pl-9 pr-8 text-[12.5px]"
                             />
                             {busca && (
@@ -476,19 +476,13 @@ export default function PpaIndex({ ppas, companies, escopo = 'geral', rotas, fil
                 {vazio && (
                     <div className="rounded-2xl ring-1 ring-inset ring-white/[0.06] bg-white/[0.02] text-center py-14 text-muted-foreground">
                         <FileText className="h-8 w-8 mx-auto mb-2 opacity-30" />
-                        {temFiltro ? 'Nenhum PPA nestes filtros' : 'Nenhum PPA encontrado'}
+                        {buscando ? `Nenhum PPA com “${filtros.busca}”` : temFiltro ? 'Nenhum PPA nestes filtros' : 'Nenhum PPA encontrado'}
                         {temFiltro && (
                             <div className="mt-3">
                                 <Button variant="outline" size="sm" onClick={limparFiltros}>Limpar filtros</Button>
                             </div>
                         )}
                     </div>
-                )}
-
-                {nadaNaBusca && (
-                    <p className="text-white/35 text-[13px] text-center py-12">
-                        Nenhum plano ou tarefa com “{busca.trim()}” nesta página.
-                    </p>
                 )}
 
                 {secoes.map((secao) => {
