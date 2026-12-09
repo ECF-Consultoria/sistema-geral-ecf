@@ -20,6 +20,7 @@ use App\Models\PoloFaturamentoManual;
 use App\Models\PoloFaturamentoSnapshot;
 use App\Models\PoloAdsBonificacao;
 use App\Models\PoloAdsStatus;
+use App\Models\PoloAnunciosAtivos;
 use App\Models\PoloMetaEntrada;
 use App\Models\PoloRosterSnapshot;
 use App\Models\PoloTarefaMeta;
@@ -377,6 +378,10 @@ class PolosController extends Controller
         $leiturasAds = PoloAdsStatus::frescos()->get()->keyBy(fn (PoloAdsStatus $l) => (string) $l->cust_id);
         $comPpa      = Ppa::whereNotNull('mlb_empresa_id')->distinct()->pluck('mlb_empresa_id')->flip();
 
+        // Anúncios ativos no Mercado Livre (TKT-0048): a última leitura do polos:anuncios-ativos
+        // (08:40, token OAuth da própria empresa), uma consulta para a lista toda.
+        $anunciosAtivos = PoloAnunciosAtivos::porEmpresa();
+
         // Lista operacional ancorada em MlbEmpresa projeto=POLOS (só DB — sem ECF Drive).
         // ATIVAS apenas: empresas arquivadas (ausentes na planilha) saem daqui e NÃO
         // contam em nada — vão para a aba "Arquivados" (prop `arquivadas`, abaixo).
@@ -392,7 +397,7 @@ class PolosController extends Controller
             ->get()
             // Projeto canônico: coluna `projeto`, com fallback por fase (empresas antigas).
             ->filter(fn ($e) => (($e->getAttributes()['projeto'] ?? null) ?: (MlbEmpresa::FASE_PARA_PROJETO[$e->fase ?? ''] ?? null)) === 'POLOS')
-            ->map(function ($e) use ($vinculoAdman, $leiturasAds, $comPpa) {
+            ->map(function ($e) use ($vinculoAdman, $leiturasAds, $comPpa, $anunciosAtivos) {
                 $impl  = $e->implementacao;
                 $prazo = $impl?->infoPrazo();
 
@@ -428,6 +433,8 @@ class PolosController extends Controller
                     'onboarding_progresso'     => $impl?->progresso(),
                     // ── Extras p/ o modal "Ver" (mesma forma que a tela de Onboarding espera) ──
                     'progresso'                => $impl?->progresso(),
+                    // Nomes das etapas que faltam (TKT-0048), para a ficha não mostrar só o X/17.
+                    'etapas_pendentes'         => $impl?->etapasPendentes(),
                     'dados'                    => $impl?->dados,
                     'ultimo_acesso'            => $impl?->ultimo_acesso?->diffForHumans(),
                     'status_envio'             => $impl?->statusEnvio(),
@@ -467,6 +474,9 @@ class PolosController extends Controller
                         $e->ads_desligado === null ? null : (bool) $e->ads_desligado,
                     ),
                     'tem_ppa'                  => isset($comPpa[$e->id]),
+                    // Anúncios ativos lidos no ML, não na Adman (TKT-0048). Existe sem ficha:
+                    // a leitura é pela conta conectada da empresa. null = nunca lido.
+                    'anuncios_ativos'          => PoloAnunciosAtivos::paraTela($anunciosAtivos[$e->id] ?? null),
                     'grupo_whatsapp'           => $impl ? (bool) $impl->grupo_whatsapp : null,
                     // Link do grupo de WhatsApp (coluna "Link do Whats"; quick 260810-dv6).
                     'link_whatsapp'            => $impl?->link_whatsapp,
@@ -849,6 +859,8 @@ class PolosController extends Controller
             // ── Produtos ──
             ['key' => 'listagem',            'label' => 'Listagem',            'tipo' => 'texto'],
             ['key' => 'publicacao',          'label' => 'Publicação',          'tipo' => 'texto'],
+            // TKT-0048: última leitura do Mercado Livre (polos:anuncios-ativos), não da Adman.
+            ['key' => 'anuncios_ativos',     'label' => 'Anúncios ativos (ML)', 'tipo' => 'numero'],
             ['key' => 'decola',              'label' => 'Decola',              'tipo' => 'texto'],
             ['key' => 'campanha_criada',     'label' => 'Campanha',            'tipo' => 'texto'],
             ['key' => 'central_promocao',    'label' => 'Central de Promoção', 'tipo' => 'texto'],
@@ -1035,9 +1047,10 @@ class PolosController extends Controller
             }
         }
 
-        $vinculoAdman = VinculoAdmanPolos::carregar();
+        $vinculoAdman   = VinculoAdmanPolos::carregar();
+        $anunciosAtivos = PoloAnunciosAtivos::porEmpresa();
 
-        $linhas = $empresas->map(function ($e) use ($fin, $pctMoveis, $vinculoAdman) {
+        $linhas = $empresas->map(function ($e) use ($fin, $pctMoveis, $vinculoAdman, $anunciosAtivos) {
             $impl  = $e->implementacao;
             $prazo = $impl?->infoPrazo();
             $f     = $fin[CustId::normaliza((string) ($e->cust_id ?? ''))] ?? [];
@@ -1067,6 +1080,7 @@ class PolosController extends Controller
                 'data_solicitacao'    => $impl?->data_solicitacao?->format('Y-m-d'),
                 'listagem'            => $impl?->listagem,
                 'publicacao'          => $impl?->publicacao,
+                'anuncios_ativos'     => isset($anunciosAtivos[$e->id]) ? (int) $anunciosAtivos[$e->id]->ativos : null,
                 'decola'              => $impl?->decola,
                 'campanha_criada'     => $simNao($impl ? (bool) $impl->campanha_criada : null),
                 'central_promocao'    => $impl?->central_promocao,
@@ -1142,7 +1156,7 @@ class PolosController extends Controller
                     // Data como número de série do Excel: só assim o filtro de data e a
                     // ordenação funcionam. Como texto, "10/01" ordenaria antes de "09/12".
                     $folha->setCellValue($celula, \PhpOffice\PhpSpreadsheet\Shared\Date::PHPToExcel(\Carbon\Carbon::parse($valor)));
-                } elseif (in_array($col['tipo'], ['dinheiro', 'percentual'], true)) {
+                } elseif (in_array($col['tipo'], ['dinheiro', 'percentual', 'numero'], true)) {
                     $folha->setCellValueExplicit($celula, (float) $valor, \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_NUMERIC);
                 } else {
                     // STRING explícito: cust_id é numérico e viraria 2,42505E+09 sem isto.
@@ -1163,6 +1177,8 @@ class PolosController extends Controller
                     // Guardamos 0-100 (é o que o painel mostra), então o "%" é literal — não
                     // o formato percentual do Excel, que multiplicaria por 100.
                     $folha->getStyle($faixa)->getNumberFormat()->setFormatCode('0"%"');
+                } elseif ($col['tipo'] === 'numero') {
+                    $folha->getStyle($faixa)->getNumberFormat()->setFormatCode('#,##0');
                 }
                 // Texto longo em várias linhas (comentários): quebra dentro da célula e
                 // alinha no topo, senão o Excel mostra só a primeira linha cortada.

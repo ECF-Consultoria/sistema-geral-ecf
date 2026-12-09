@@ -3,7 +3,7 @@ import { router } from '@inertiajs/react';
 import { Link2, Copy, Check, ExternalLink, RefreshCw, X, ArrowRightLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 // Autorização do ML pelo link do Onboarding ({link_oauth}) — quem conectou e quando.
-import { MlOauthBloco } from '@/Pages/Mlb/components/MlOauthStatus';
+import { MlOauthBloco, MlOauthBadge } from '@/Pages/Mlb/components/MlOauthStatus';
 
 // Status do envio do link ao cliente (ONB-ENVIO-LINK)
 const STATUS_ENVIO_LABELS = {
@@ -25,6 +25,57 @@ function ProgressBar({ pct, feitos, total }) {
                 <div style={{ width: `${pct}%`, background: color }} className="h-full rounded-full transition-all" />
             </div>
             <span className="text-white/40 text-[11px] shrink-0">{feitos}/{total}</span>
+        </div>
+    );
+}
+
+// Anúncios ativos lidos no Mercado Livre (não na Adman), pelo polos:anuncios-ativos das 08:40
+// com a conta conectada da empresa (TKT-0048). Leitura velha aparece apagada, com a data.
+export function AnunciosAtivosMl({ leitura, className }) {
+    if (!leitura) {
+        return (
+            <span className={cn('text-white/30', className)} title="O Mercado Livre ainda não informou: a leitura é feita com a conta autorizada pela própria empresa.">
+                —
+            </span>
+        );
+    }
+    return (
+        <span
+            className={cn('tabular-nums', leitura.fresco ? 'text-white/80' : 'text-white/35', className)}
+            title={`Lido no Mercado Livre em ${leitura.lido_em ?? '—'}${leitura.fresco ? '' : ' (leitura antiga)'}`}
+        >
+            {leitura.ativos.toLocaleString('pt-BR')}
+        </span>
+    );
+}
+
+// Topo fixo da ficha (TKT-0048): fica acima das abas, visível em todas elas.
+function TopoFicha({ empresa }) {
+    const p = empresa.progresso;
+    const itens = [
+        { rotulo: 'Fase',        valor: empresa.fase || '—' },
+        { rotulo: 'Responsável', valor: empresa.responsavel_nome || '—' },
+        { rotulo: 'Polo',        valor: empresa.polo || '—' },
+        {
+            rotulo: 'Onboarding',
+            valor: p ? (
+                <span className={cn('tabular-nums', p.pct === 100 ? 'text-emerald-300' : 'text-white/80')}>
+                    {p.feitos}/{p.total}
+                </span>
+            ) : '—',
+        },
+        { rotulo: 'Mercado Livre', valor: <MlOauthBadge oauth={empresa.ml_oauth} /> },
+        { rotulo: 'Último acesso', valor: empresa.ultimo_acesso || 'Nunca acessou' },
+        { rotulo: 'Anúncios ativos', valor: <AnunciosAtivosMl leitura={empresa.anuncios_ativos} /> },
+    ];
+    return (
+        <div className="grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2.5 px-5 pb-4">
+            {itens.map((i) => (
+                <div key={i.rotulo} className="min-w-0">
+                    <p className="text-white/30 text-[10px] font-medium uppercase tracking-wider">{i.rotulo}</p>
+                    <div className="text-white/80 text-[12px] mt-0.5 truncate">{i.valor}</div>
+                </div>
+            ))}
         </div>
     );
 }
@@ -396,15 +447,18 @@ function ImplModal({ empresa, checklist, erp_opcoes, integrador_opcoes, global_p
     return (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm">
             <div className="card-ecf rounded-2xl w-full max-w-lg max-h-[90vh] flex flex-col">
-                {/* Header */}
-                <div className="flex items-center justify-between p-5 border-b border-white/[0.06] shrink-0">
-                    <div>
-                        <h2 className="text-white font-bold text-base">{empresa.nome}</h2>
-                        <p className="text-white/40 text-[12px] mt-0.5">Onboarding</p>
+                {/* Header + topo fixo (fase, responsável, polo, X/17, ML, último acesso, anúncios) */}
+                <div className="border-b border-white/[0.06] shrink-0">
+                    <div className="flex items-center justify-between p-5 pb-3">
+                        <div className="min-w-0">
+                            <h2 className="text-white font-bold text-base truncate">{empresa.nome}</h2>
+                            <p className="text-white/40 text-[12px] mt-0.5">Onboarding{empresa.cust_id ? ` · Cust ${empresa.cust_id}` : ''}</p>
+                        </div>
+                        <button onClick={onClose} className="p-1.5 text-white/30 hover:text-white/70 transition-colors">
+                            <X size={16} />
+                        </button>
                     </div>
-                    <button onClick={onClose} className="p-1.5 text-white/30 hover:text-white/70 transition-colors">
-                        <X size={16} />
-                    </button>
+                    <TopoFicha empresa={empresa} />
                 </div>
 
                 {/* Tabs */}
@@ -437,6 +491,26 @@ function ImplModal({ empresa, checklist, erp_opcoes, integrador_opcoes, global_p
                                 <div className="p-4 rounded-xl bg-white/[0.03] border border-white/[0.06]">
                                     <p className="text-white/40 text-[11px] font-medium uppercase tracking-wider mb-2">Progresso</p>
                                     <ProgressBar pct={empresa.progresso.pct} feitos={empresa.progresso.feitos} total={empresa.progresso.total} />
+                                    {/* Etapas que faltam pelo nome (TKT-0048), não só a barra. */}
+                                    {Array.isArray(empresa.etapas_pendentes) && (
+                                        empresa.etapas_pendentes.length > 0 ? (
+                                            <div className="mt-3">
+                                                <p className="text-white/40 text-[11px] mb-1.5">
+                                                    {empresa.etapas_pendentes.length === 1 ? 'Falta 1 etapa:' : `Faltam ${empresa.etapas_pendentes.length} etapas:`}
+                                                </p>
+                                                <ul className="space-y-1">
+                                                    {empresa.etapas_pendentes.map((t) => (
+                                                        <li key={t} className="flex items-start gap-2 text-[12px] text-white/70">
+                                                            <span className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-amber-400/70" />
+                                                            {t}
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            </div>
+                                        ) : (
+                                            <p className="mt-3 text-emerald-300/80 text-[12px]">Todas as etapas feitas.</p>
+                                        )
+                                    )}
                                 </div>
                             )}
                             {/* Status do envio do link (ONB-ENVIO-LINK) */}

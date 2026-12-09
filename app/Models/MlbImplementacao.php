@@ -1124,6 +1124,28 @@ class MlbImplementacao extends Model
         return ($this->dados['itens']['planilha_produtos']['jardinagem'] ?? false) === true;
     }
 
+    /**
+     * Títulos das etapas do checklist que ainda faltam (TKT-0048), na ordem da ficha. Mesmo
+     * merge e mesma conta de progresso(): total − feitos = count() desta lista. Etapa que saiu
+     * do CHECKLIST mas ficou gravada na ficha aparece pelo id, como em progresso() ela conta.
+     *
+     * @return array<int,string>
+     */
+    public function etapasPendentes(): array
+    {
+        $titulos = array_column(self::CHECKLIST, 'titulo', 'id');
+        $itens   = self::mesclarItensPadrao($this->dados ?? [])['itens'];
+
+        $pendentes = [];
+        foreach ($itens as $id => $v) {
+            if (! ($v['feito'] ?? false)) {
+                $pendentes[] = $titulos[$id] ?? (string) $id;
+            }
+        }
+
+        return $pendentes;
+    }
+
     public function progresso(): array
     {
         // Conta sobre o CHECKLIST atual (via merge), não sobre o JSON congelado da ficha:

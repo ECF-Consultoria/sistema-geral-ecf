@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Models\MlbConfiguracao;
 use App\Models\MlbEmpresa;
 use App\Models\MlbImplementacao;
+use App\Models\PoloAnunciosAtivos;
 use App\Models\User;
 use App\Services\EcfDriveService;
 use Illuminate\Http\JsonResponse;
@@ -431,8 +432,11 @@ class MlbImplementacaoController extends Controller
         // Nota: fora_do_prazo e falta_enviar NÃO podem ser filtrados via whereHas
         // (cálculos dependem de PHP/JSON, não de colunas SQL simples).
         // Ambos os filtros são aplicados na Collection após o get().
+        // Anúncios ativos no ML (TKT-0048): o topo da ficha mostra a última leitura.
+        $anunciosAtivos = PoloAnunciosAtivos::porEmpresa();
+
         $empresas = $query->get()
-            ->map(function ($impl) {
+            ->map(function ($impl) use ($anunciosAtivos) {
                 $e     = $impl->empresa;
                 $prazo = $impl->infoPrazo();
                 return [
@@ -451,6 +455,9 @@ class MlbImplementacaoController extends Controller
                     'token'          => $impl->token,
                     'dados'          => $impl->dados,
                     'progresso'      => $impl->progresso(),
+                    // Etapas que faltam e anúncios ativos do ML: topo e Link & Status da ficha (TKT-0048).
+                    'etapas_pendentes' => $impl->etapasPendentes(),
+                    'anuncios_ativos'  => PoloAnunciosAtivos::paraTela($anunciosAtivos[$e->id] ?? null),
                     'ultimo_acesso'  => $impl->ultimo_acesso?->diffForHumans(),
                     // Dados de prazo (ONB-09)
                     'fora_do_prazo'  => $prazo['fora_do_prazo'],

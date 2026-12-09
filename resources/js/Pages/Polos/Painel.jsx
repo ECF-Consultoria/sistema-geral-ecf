@@ -39,7 +39,7 @@ import MetasPanel from './components/MetasPanel';
 import EntrantesM0Panel from './components/EntrantesM0Panel';
 import TarefasPanel from './components/TarefasPanel';
 import ModoTV from './components/ModoTV';
-import ImplModal from '@/Pages/Mlb/components/ImplModal';
+import ImplModal, { AnunciosAtivosMl } from '@/Pages/Mlb/components/ImplModal';
 import NovaImplModal from '@/Pages/Mlb/components/NovaImplModal';
 
 // ─── Domínio (strings EXATAS — chaves de comparação no banco) ─────────────────────
@@ -774,6 +774,8 @@ export default function PolosPainel({
             data_cadastro:       { key: 'data_cadastro', label: 'Cadastro', type: 'date', sortable: true, accessor: (e) => e.data_cadastro, format: (v) => (v === VAZIO ? '(Sem data)' : fmtDataBR(v)) },
             listagem:            { key: 'listagem', label: 'Listagem', accessor: (e) => e.listagem },
             publicacao:          { key: 'publicacao', label: 'Publicação', accessor: (e) => e.publicacao },
+            // TKT-0048: total de anúncios ativos lido no Mercado Livre (não na Adman), 08:40.
+            anuncios_ativos:     { key: 'anuncios_ativos', label: 'Anúncios ativos (ML)', type: 'number', filter: false, accessor: (e) => e.anuncios_ativos?.ativos ?? null },
             decola:              { key: 'decola', label: 'Decola', accessor: (e) => e.decola },
             campanha_criada:     { key: 'campanha_criada', label: 'Campanha', accessor: (e) => (e.campanha_criada === true ? 'Sim' : e.campanha_criada === false ? 'Não' : null) },
             central_promocao:    { key: 'central_promocao', label: 'Central de Promoção', accessor: (e) => e.central_promocao },
@@ -1786,7 +1788,7 @@ const COLS_POR_LENTE = {
         'data_cadastro',
         'fase', 'estagio', 'polo', 'responsavel', 'onboarding', 'envio',
         'acesso_colaborador', 'gmail_colaborador', 'adman_vinculo', 'ml_vinculo', 'reuniao_onboarding', 'canais_faturamento', 'data_solicitacao',
-        'listagem', 'publicacao', 'decola', 'campanha_criada', 'central_promocao', 'obs_publicacao', 'jardinagem',
+        'listagem', 'publicacao', 'anuncios_ativos', 'decola', 'campanha_criada', 'central_promocao', 'obs_publicacao', 'jardinagem',
         'contextos_logistica', 'me1', 'integradora', 'produtos_perfil', 'places', 'erp',
         'fin_faturamento', 'fin_meta', 'fin_pct', 'fin_ads', 'fin_status',
         '__acoes__',
@@ -1795,7 +1797,7 @@ const COLS_POR_LENTE = {
     // 'obs_publicacao' fecha o bloco: é a resposta do CLIENTE sobre a publicação, ao lado
     // das colunas que a equipe preenche sobre o mesmo assunto.
     // 'jardinagem' também é resposta do cliente, marcada logo abaixo da Planilha de Produtos.
-    produtos:   ['listagem', 'publicacao', 'decola', 'campanha_criada', 'central_promocao', 'obs_publicacao', 'jardinagem'],
+    produtos:   ['listagem', 'publicacao', 'anuncios_ativos', 'decola', 'campanha_criada', 'central_promocao', 'obs_publicacao', 'jardinagem'],
     // 'produtos_perfil' vive aqui, ao lado do ME1: é a resposta do cliente que decide o ME1.
     logistica:  ['contextos_logistica', 'me1', 'integradora', 'produtos_perfil', 'places', 'erp'],
     financeiro: ['fin_faturamento', 'fin_meta', 'fin_pct', 'fin_ads', 'fin_status'],
@@ -2137,6 +2139,7 @@ const LinhaPainel = memo(function LinhaPainel({ e, selecionada, onToggleSel, len
         gmail_colaborador: <td className={td}><div className="min-w-[200px]"><EditText e={e} campo="gmail_colaborador" onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} placeholder="gmail…" wide /></div></td>,
         adman_vinculo: <td className={td}><CelVinculoAdman e={e} /></td>,
         ml_vinculo: <td className={td}><CelVinculoMl e={e} /></td>,
+        anuncios_ativos: <td className={cn(td, 'text-right')}><AnunciosAtivosMl leitura={e.anuncios_ativos} className="text-[12px]" /></td>,
         reuniao_onboarding: <td className={td}><div className="min-w-[130px]"><EditSelect e={e} campo="reuniao_onboarding" opcoes={opcoes.reuniao_onboarding} presentes={valoresPresentes.reuniao_onboarding} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
         canais_faturamento: <td className={td}><CelResposta valor={e.canais_faturamento} curto={CANAIS_CURTO} /></td>,
         data_solicitacao: <td className={td}><div className="min-w-[140px]"><EditDate e={e} campo="data_solicitacao" onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} /></div></td>,

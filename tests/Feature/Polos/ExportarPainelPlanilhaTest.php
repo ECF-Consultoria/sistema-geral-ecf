@@ -361,6 +361,26 @@ class ExportarPainelPlanilhaTest extends TestCase
         $this->assertFalse($linhas['C Sem autorizar']['ml_oauth']['conectado']);
     }
 
+    /** TKT-0048: anúncios ativos lidos no ML saem como NÚMERO, ao lado da Publicação. */
+    public function test_anuncios_ativos_do_ml_saem_como_numero(): void
+    {
+        $com = $this->empresaPolos(['nome' => 'A Com leitura', 'cust_id' => '111']);
+        $this->empresaPolos(['nome' => 'B Sem leitura', 'cust_id' => '222']);
+        \App\Models\PoloAnunciosAtivos::create(['mlb_empresa_id' => $com->id, 'ativos' => 1250, 'verificado_em' => now()]);
+
+        $aba    = $this->baixarEAbrir(User::factory()->create(['role' => 'admin']));
+        $header = $this->cabecalhos($aba);
+        $indice = array_search('Anúncios ativos (ML)', $header, true);
+
+        $this->assertNotFalse($indice, "coluna 'Anúncios ativos (ML)' não saiu na planilha");
+        $this->assertSame('Publicação', $header[$indice - 1], 'mesma ordem da lente Geral');
+
+        $letra = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($indice + 1);
+        $this->assertSame(1250, (int) $aba->getCell($letra . '2')->getValue());
+        $this->assertSame(\PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_NUMERIC, $aba->getCell($letra . '2')->getDataType());
+        $this->assertNull($aba->getCell($letra . '3')->getValue(), 'sem leitura fica em branco, não 0');
+    }
+
     // ─── Permissões ──────────────────────────────────────────────────────────
 
     /** As fin_* são admin-only na tela; a planilha segue a mesma régua. */
