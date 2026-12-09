@@ -766,6 +766,9 @@ export default function PolosPainel({
             // Automático (TKT-0014): vem da última resposta da Adman pela conta. Vazio = fase
             // que o sistema não confere na Adman (ex.: M0) ou empresa sem Cust ID.
             adman_vinculo:       { key: 'adman_vinculo', label: 'Vínculo Adman', accessor: (e) => e.adman_vinculo, format: (v) => (v === VAZIO ? '(Não verificado)' : v) },
+            // TKT-0051: autorização do app da ECF no ML pelo link do Onboarding (ml_oauth.conectado).
+            // Sempre um dos dois valores: o funil fica Todos / Vinculado / Não vinculado.
+            ml_vinculo:          { key: 'ml_vinculo', label: 'Vínculo ML', accessor: vinculoMl },
             reuniao_onboarding:  { key: 'reuniao_onboarding', label: 'Reunião onboarding', accessor: (e) => e.reuniao_onboarding },
             data_solicitacao:    { key: 'data_solicitacao', label: 'Data solicitação', type: 'date', accessor: (e) => e.data_solicitacao, format: (v) => (v === VAZIO ? '(Vazios)' : fmtDataBR(v)) },
             data_cadastro:       { key: 'data_cadastro', label: 'Cadastro', type: 'date', sortable: true, accessor: (e) => e.data_cadastro, format: (v) => (v === VAZIO ? '(Sem data)' : fmtDataBR(v)) },
@@ -1782,13 +1785,13 @@ const COLS_POR_LENTE = {
     geral: [
         'data_cadastro',
         'fase', 'estagio', 'polo', 'responsavel', 'onboarding', 'envio',
-        'acesso_colaborador', 'gmail_colaborador', 'adman_vinculo', 'reuniao_onboarding', 'canais_faturamento', 'data_solicitacao',
+        'acesso_colaborador', 'gmail_colaborador', 'adman_vinculo', 'ml_vinculo', 'reuniao_onboarding', 'canais_faturamento', 'data_solicitacao',
         'listagem', 'publicacao', 'decola', 'campanha_criada', 'central_promocao', 'obs_publicacao', 'jardinagem',
         'contextos_logistica', 'me1', 'integradora', 'produtos_perfil', 'places', 'erp',
         'fin_faturamento', 'fin_meta', 'fin_pct', 'fin_ads', 'fin_status',
         '__acoes__',
     ],
-    acessos:    ['acesso_colaborador', 'gmail_colaborador', 'adman_vinculo', 'reuniao_onboarding', 'canais_faturamento', 'data_solicitacao'],
+    acessos:    ['acesso_colaborador', 'gmail_colaborador', 'adman_vinculo', 'ml_vinculo', 'reuniao_onboarding', 'canais_faturamento', 'data_solicitacao'],
     // 'obs_publicacao' fecha o bloco: é a resposta do CLIENTE sobre a publicação, ao lado
     // das colunas que a equipe preenche sobre o mesmo assunto.
     // 'jardinagem' também é resposta do cliente, marcada logo abaixo da Planilha de Produtos.
@@ -1906,6 +1909,31 @@ function CelObs({ valor, empresa, maxW = 'max-w-[260px]' }) {
                 </Popover.Content>
             </Popover.Portal>
         </Popover.Root>
+    );
+}
+
+// "Vínculo ML" (TKT-0051): o cliente autorizou o app da ECF no Mercado Livre pelo link do
+// Onboarding (ml_oauth.conectado). Autorização com OUTRA conta (divergente) não conta como
+// vínculo — o Cust ID da empresa não foi tocado e a conta pende conferência.
+const vinculoMl = (e) => (e.ml_oauth?.conectado ? 'Vinculado' : 'Não vinculado');
+
+function CelVinculoMl({ e }) {
+    const o = e.ml_oauth;
+    if (o?.conectado) {
+        return (
+            <span className="whitespace-nowrap text-[12px] font-medium text-emerald-300"
+                title={`Autorizado${o.autorizado_em ? ` em ${o.autorizado_em}` : ''}${o.nickname ? ` · conta ${o.nickname}` : ''}`}>
+                Vinculado
+            </span>
+        );
+    }
+    return (
+        <span className="whitespace-nowrap text-[12px] font-medium text-red-300"
+            title={o?.divergente
+                ? `Autorizou com outra conta (${o.cust_id ?? '?'}), diferente do Cust ID cadastrado: confira antes de reenviar o link`
+                : 'O cliente ainda não autorizou a conta do Mercado Livre pelo link do Onboarding'}>
+            Não vinculado
+        </span>
     );
 }
 
@@ -2108,6 +2136,7 @@ const LinhaPainel = memo(function LinhaPainel({ e, selecionada, onToggleSel, len
         acesso_colaborador: <td className={td}><div className="min-w-[140px]"><EditSelect e={e} campo="acesso_colaborador" opcoes={opcoes.acesso_colaborador} presentes={valoresPresentes.acesso_colaborador} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
         gmail_colaborador: <td className={td}><div className="min-w-[200px]"><EditText e={e} campo="gmail_colaborador" onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} placeholder="gmail…" wide /></div></td>,
         adman_vinculo: <td className={td}><CelVinculoAdman e={e} /></td>,
+        ml_vinculo: <td className={td}><CelVinculoMl e={e} /></td>,
         reuniao_onboarding: <td className={td}><div className="min-w-[130px]"><EditSelect e={e} campo="reuniao_onboarding" opcoes={opcoes.reuniao_onboarding} presentes={valoresPresentes.reuniao_onboarding} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
         canais_faturamento: <td className={td}><CelResposta valor={e.canais_faturamento} curto={CANAIS_CURTO} /></td>,
         data_solicitacao: <td className={td}><div className="min-w-[140px]"><EditDate e={e} campo="data_solicitacao" onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} /></div></td>,

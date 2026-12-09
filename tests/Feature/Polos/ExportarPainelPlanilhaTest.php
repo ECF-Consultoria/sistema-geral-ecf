@@ -318,6 +318,49 @@ class ExportarPainelPlanilhaTest extends TestCase
         $this->assertNull($aba->getCell($letra . '4')->getValue());
     }
 
+    /**
+     * TKT-0051: "Vínculo ML" = o cliente autorizou o app da ECF pelo link do Onboarding
+     * (ml_oauth.conectado), logo depois do Vínculo Adman. Autorizar com OUTRA conta
+     * (divergente) e não ter ficha contam como "Não vinculado".
+     */
+    public function test_vinculo_ml_sai_na_tela_e_na_planilha(): void
+    {
+        $carimbo = fn (bool $divergente) => ['ml_oauth' => [
+            'autorizado_em' => now()->toISOString(), 'cust_id' => '111', 'cust_id_anterior' => '111',
+            'nickname' => 'LOJAEXEMPLO', 'divergente' => $divergente,
+        ]];
+        $ficha = fn (MlbEmpresa $e, array $dados = []) => MlbImplementacao::create([
+            'empresa_id' => $e->id, 'token' => Str::random(32), 'dados' => $dados,
+        ]);
+
+        $ficha($this->empresaPolos(['nome' => 'A Autorizou', 'cust_id' => '111']), $carimbo(false));
+        $ficha($this->empresaPolos(['nome' => 'B Outra conta', 'cust_id' => '222']), $carimbo(true));
+        $ficha($this->empresaPolos(['nome' => 'C Sem autorizar', 'cust_id' => '333']));
+        $this->empresaPolos(['nome' => 'D Sem ficha', 'cust_id' => '444']);
+
+        $admin  = User::factory()->create(['role' => 'admin']);
+        $aba    = $this->baixarEAbrir($admin);
+        $header = $this->cabecalhos($aba);
+        $indice = array_search('Vínculo ML', $header, true);
+
+        $this->assertNotFalse($indice, "coluna 'Vínculo ML' não saiu na planilha");
+        $this->assertSame('Vínculo Adman', $header[$indice - 1], 'mesma ordem da lente Geral');
+
+        $letra = \PhpOffice\PhpSpreadsheet\Cell\Coordinate::stringFromColumnIndex($indice + 1);
+        $this->assertSame('Vinculado', $aba->getCell($letra . '2')->getValue());
+        $this->assertSame('Não vinculado', $aba->getCell($letra . '3')->getValue());
+        $this->assertSame('Não vinculado', $aba->getCell($letra . '4')->getValue());
+        $this->assertSame('Não vinculado', $aba->getCell($letra . '5')->getValue());
+
+        // A tela recebe o mesmo carimbo que a coluna lê.
+        $this->withoutVite();
+        $linhas = collect($this->actingAs($admin)->get(route('mlb.polos-painel'))
+            ->viewData('page')['props']['empresas'])->keyBy('nome');
+        $this->assertTrue($linhas['A Autorizou']['ml_oauth']['conectado']);
+        $this->assertFalse($linhas['B Outra conta']['ml_oauth']['conectado']);
+        $this->assertFalse($linhas['C Sem autorizar']['ml_oauth']['conectado']);
+    }
+
     // ─── Permissões ──────────────────────────────────────────────────────────
 
     /** As fin_* são admin-only na tela; a planilha segue a mesma régua. */

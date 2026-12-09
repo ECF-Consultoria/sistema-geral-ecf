@@ -840,6 +840,8 @@ class PolosController extends Controller
             ['key' => 'gmail_colaborador',   'label' => 'Gmail colaborador',   'tipo' => 'texto'],
             // Automático, da última resposta da Adman (TKT-0014) — ver VinculoAdmanPolos.
             ['key' => 'adman_vinculo',       'label' => 'Vínculo Adman',       'tipo' => 'texto'],
+            // Autorização do app da ECF no ML pelo link do Onboarding (TKT-0051).
+            ['key' => 'ml_vinculo',          'label' => 'Vínculo ML',          'tipo' => 'texto'],
             ['key' => 'reuniao_onboarding',  'label' => 'Reunião onboarding',  'tipo' => 'texto'],
             // Resposta do cliente no link do Onboarding (JSON, não coluna).
             ['key' => 'canais_faturamento',  'label' => 'Outros canais',       'tipo' => 'texto'],
@@ -1056,17 +1058,13 @@ class PolosController extends Controller
                 'responsavel'         => $impl ? $impl->responsavel?->name : $e->responsavel?->name,
                 'onboarding'          => $impl?->progresso()['pct'],
                 'envio'               => $impl ? (self::EXPORT_ENVIO_LABEL[$impl->statusEnvio()] ?? $impl->statusEnvio()) : null,
-                'status_entrada'      => $impl?->status_entrada,
-                'chance_entrada'      => $impl?->chance_entrada,
                 'acesso_colaborador'  => $impl?->acesso_colaborador,
                 'gmail_colaborador'   => $impl?->gmail_colaborador,
                 'adman_vinculo'       => $vinculoAdman->status($e->fase, $e->cust_id),
-                'grupo_whatsapp'      => $simNao($impl ? (bool) $impl->grupo_whatsapp : null),
-                'link_whatsapp'       => $impl?->link_whatsapp,
+                'ml_vinculo'          => ($impl?->oauthMl()['conectado'] ?? false) ? 'Vinculado' : 'Não vinculado',
                 'reuniao_onboarding'  => $impl?->reuniao_onboarding,
                 'canais_faturamento'  => $impl?->respostaCanaisVenda(),
                 'data_solicitacao'    => $impl?->data_solicitacao?->format('Y-m-d'),
-                'planilha_produtos'   => $impl?->planilha_produtos,
                 'listagem'            => $impl?->listagem,
                 'publicacao'          => $impl?->publicacao,
                 'decola'              => $impl?->decola,
