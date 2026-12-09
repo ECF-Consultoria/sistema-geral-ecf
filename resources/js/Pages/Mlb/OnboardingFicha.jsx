@@ -270,16 +270,10 @@ function CardDadosMl({ implId, custId }) {
             .map(([k]) => ({ claims: 'Reclamações', disputas: 'Disputas', cancelamentos: 'Cancelamentos', atraso: 'Atraso' }[k] ?? k))
         : [];
 
-    // ── Bloco Maturidade (ONB-16) ──
-    const mat = dados?.maturidade ?? null;
-    const matCluster = mat
-        ? [mat.cluster, mat.subCluster].filter(Boolean).join(' · ') || null
-        : null;
 
     // ── Bloco Tendência (ONB-17) ──
     const serie = dados?.serie ?? [];
     const tendGmv     = calcTendencia(serie, 'gmv');
-    const tendVisitas = calcTendencia(serie, 'visitas');
 
     return (
         <div className="card-ecf rounded-2xl p-6 mt-6">
@@ -381,24 +375,12 @@ function CardDadosMl({ implId, custId }) {
                 </div>
             )}
 
-            {/* ─── Sub-bloco MATURIDADE (ONB-16) ───────────────────────────────────── */}
-            {/* Oculta-se quando dados.maturidade for null */}
-            {mat && (
-                <div className="mt-4 pt-4 border-t border-white/[0.06]">
-                    <p className="text-white/50 text-[11px] font-semibold uppercase tracking-wide mb-2">Maturidade</p>
-                    <p className="text-white text-[13px] font-medium">
-                        {mat.meses === 1 ? '1 mês no programa' : `${mat.meses} meses no programa`}
-                    </p>
-                    {matCluster && (
-                        <p className="text-white/50 text-[12px] mt-0.5">{matCluster}</p>
-                    )}
-                </div>
-            )}
-
+            {/* Maturidade, Itens vendidos, Visitas, Clips e Anúncios & Qualidade saíram da ficha
+                a pedido da Débora (TKT-0049, 08/12/2026). */}
             {/* ─── Sub-bloco TENDÊNCIA 3 MESES (ONB-17) ────────────────────────────── */}
             {/* Oculta-se quando a série não tem pontos suficientes para comparar.      */}
             {/* calcTendencia() ignora meses com valor null (mês corrente em curso).    */}
-            {(tendGmv || tendVisitas) && (
+            {tendGmv && (
                 <div className="mt-4 pt-4 border-t border-white/[0.06]">
                     <p className="text-white/50 text-[11px] font-semibold uppercase tracking-wide mb-2">Tendência</p>
                     <div className="space-y-1.5">
@@ -409,58 +391,17 @@ function CardDadosMl({ implId, custId }) {
                                 <span className="text-white/70">{fmtBRL(tendGmv.valor)}</span>
                             </div>
                         )}
-                        {tendVisitas && (
-                            <div className="flex items-center gap-2 text-[12px]">
-                                <span className="text-white/40 w-12 shrink-0">Visitas</span>
-                                <span className={cn('font-semibold text-[14px]', tendVisitas.cor)}>{tendVisitas.seta}</span>
-                                <span className="text-white/70">{fmtInt(tendVisitas.valor)}</span>
-                            </div>
-                        )}
                     </div>
                 </div>
             )}
 
-            {/* ─── Sub-bloco VENDAS & FORECAST ──────────────────────────────────────── */}
-            {/* Some quando itens E forecastGmv forem ambos null (seller ONBOARDING).   */}
-            {dados?.vendas && (dados.vendas.itens != null || dados.vendas.forecastGmv != null) && (
+            {/* ─── Sub-bloco FORECAST ───────────────────────────────────────────────── */}
+            {/* Some quando forecastGmv for null (seller ONBOARDING).                    */}
+            {dados?.vendas?.forecastGmv != null && (
                 <div className="mt-4 pt-4 border-t border-white/[0.06]">
-                    <p className="text-white/50 text-[11px] font-semibold uppercase tracking-wide mb-2">Vendas &amp; Forecast</p>
-                    <div className="grid grid-cols-2 gap-4">
-                        <div>
-                            <p className="text-white/40 text-[11px] mb-0.5">Itens Vendidos</p>
-                            <p className="text-white text-[15px] font-semibold">
-                                {dados.vendas.itens != null ? fmtInt(dados.vendas.itens) : '—'}
-                            </p>
-                        </div>
-                        <div>
-                            <p className="text-white/40 text-[11px] mb-0.5">Forecast GMV</p>
-                            <p className="text-white text-[15px] font-semibold">
-                                {dados.vendas.forecastGmv != null ? fmtBRL(dados.vendas.forecastGmv) : '—'}
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            )}
-
-            {/* ─── Sub-bloco TRÁFEGO ────────────────────────────────────────────────── */}
-            {/* Some quando visitas E clips forem ambos null.                           */}
-            {dados?.trafego && (dados.trafego.visitas != null || dados.trafego.clips != null) && (
-                <div className="mt-4 pt-4 border-t border-white/[0.06]">
-                    <p className="text-white/50 text-[11px] font-semibold uppercase tracking-wide mb-2">Tráfego</p>
-                    <div className="grid grid-cols-2 gap-4">
-                        <div>
-                            <p className="text-white/40 text-[11px] mb-0.5">Visitas</p>
-                            <p className="text-white text-[15px] font-semibold">
-                                {dados.trafego.visitas != null ? fmtInt(dados.trafego.visitas) : '—'}
-                            </p>
-                        </div>
-                        <div>
-                            <p className="text-white/40 text-[11px] mb-0.5">Clips</p>
-                            <p className="text-white text-[15px] font-semibold">
-                                {dados.trafego.clips != null ? fmtInt(dados.trafego.clips) : '—'}
-                            </p>
-                        </div>
-                    </div>
+                    <p className="text-white/50 text-[11px] font-semibold uppercase tracking-wide mb-2">Forecast</p>
+                    <p className="text-white/40 text-[11px] mb-0.5">Forecast GMV</p>
+                    <p className="text-white text-[15px] font-semibold">{fmtBRL(dados.vendas.forecastGmv)}</p>
                 </div>
             )}
 
@@ -489,41 +430,6 @@ function CardDadosMl({ implId, custId }) {
                 </div>
             )}
 
-            {/* ─── Sub-bloco ANÚNCIOS & QUALIDADE ──────────────────────────────────── */}
-            {/* Oculta inteiro quando novosListadores, itensFull e scoreQualidade são   */}
-            {/* todos null — caso típico sellers ONBOARDING (ainda sem dados de ML).    */}
-            {dados?.qualidade && (
-                dados.qualidade.novosListadores != null ||
-                dados.qualidade.itensFull       != null ||
-                dados.qualidade.scoreQualidade  != null
-            ) && (
-                <div className="mt-4 pt-4 border-t border-white/[0.06]">
-                    <p className="text-white/50 text-[11px] font-semibold uppercase tracking-wide mb-2">Anúncios &amp; Qualidade</p>
-                    <div className="grid grid-cols-3 gap-4">
-                        <div>
-                            <p className="text-white/40 text-[11px] mb-0.5">Novos Listadores</p>
-                            <p className="text-white text-[15px] font-semibold">
-                                {dados.qualidade.novosListadores != null ? fmtInt(dados.qualidade.novosListadores) : '—'}
-                            </p>
-                        </div>
-                        <div>
-                            <p className="text-white/40 text-[11px] mb-0.5">Itens Full</p>
-                            <p className="text-white text-[15px] font-semibold">
-                                {dados.qualidade.itensFull != null ? fmtInt(dados.qualidade.itensFull) : '—'}
-                            </p>
-                        </div>
-                        <div>
-                            <p className="text-white/40 text-[11px] mb-0.5">Score Qualidade</p>
-                            <p className="text-white text-[15px] font-semibold">
-                                {dados.qualidade.scoreQualidade != null
-                                    ? new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 1 }).format(dados.qualidade.scoreQualidade)
-                                    : '—'
-                                }
-                            </p>
-                        </div>
-                    </div>
-                </div>
-            )}
         </div>
     );
 }

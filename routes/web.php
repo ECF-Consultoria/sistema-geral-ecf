@@ -1907,6 +1907,12 @@ Route::middleware(['auth', 'verified'])->prefix('mlb')->name('mlb.')->group(func
     Route::get('/implementacao/{impl}/dados-ml',
         [MlbImplementacaoController::class, 'dadosMl'])
         ->name('implementacao.dados-ml');
+
+    // Aba "Dados Meli" da ficha (TKT-0049): reputação e Central de Promoções AO VIVO no ML,
+    // com o token da própria empresa. JSON, só leitura; ?atualizar=1 relê sem o cache.
+    Route::get('/implementacao/{impl}/dados-meli',
+        [MlbImplementacaoController::class, 'dadosMeli'])
+        ->name('implementacao.dados-meli');
 });
 
 // ─── Módulo Administrativo ───────────────────────────────────────────────────

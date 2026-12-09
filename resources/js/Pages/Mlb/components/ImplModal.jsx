@@ -4,6 +4,8 @@ import { Link2, Copy, Check, ExternalLink, RefreshCw, X, ArrowRightLeft } from '
 import { cn } from '@/lib/utils';
 // Autorização do ML pelo link do Onboarding ({link_oauth}) — quem conectou e quando.
 import { MlOauthBloco, MlOauthBadge } from '@/Pages/Mlb/components/MlOauthStatus';
+import { AnunciosAtivosMl } from '@/Pages/Mlb/components/AnunciosAtivosMl';
+import DadosMeliTab from '@/Pages/Mlb/components/DadosMeliTab';
 
 // Status do envio do link ao cliente (ONB-ENVIO-LINK)
 const STATUS_ENVIO_LABELS = {
@@ -26,26 +28,6 @@ function ProgressBar({ pct, feitos, total }) {
             </div>
             <span className="text-white/40 text-[11px] shrink-0">{feitos}/{total}</span>
         </div>
-    );
-}
-
-// Anúncios ativos lidos no Mercado Livre (não na Adman), pelo polos:anuncios-ativos das 08:40
-// com a conta conectada da empresa (TKT-0048). Leitura velha aparece apagada, com a data.
-export function AnunciosAtivosMl({ leitura, className }) {
-    if (!leitura) {
-        return (
-            <span className={cn('text-white/30', className)} title="O Mercado Livre ainda não informou: a leitura é feita com a conta autorizada pela própria empresa.">
-                —
-            </span>
-        );
-    }
-    return (
-        <span
-            className={cn('tabular-nums', leitura.fresco ? 'text-white/80' : 'text-white/35', className)}
-            title={`Lido no Mercado Livre em ${leitura.lido_em ?? '—'}${leitura.fresco ? '' : ' (leitura antiga)'}`}
-        >
-            {leitura.ativos.toLocaleString('pt-BR')}
-        </span>
     );
 }
 
@@ -467,6 +449,7 @@ function ImplModal({ empresa, checklist, erp_opcoes, integrador_opcoes, global_p
                         { id: 'link',      label: 'Link & Status' },
                         { id: 'tutoriais', label: 'Configurar' },
                         { id: 'dados',     label: 'Dados Cliente' },
+                        { id: 'meli',      label: 'Dados Meli' },
                     ].map(t => (
                         <button
                             key={t.id}
@@ -635,6 +618,8 @@ function ImplModal({ empresa, checklist, erp_opcoes, integrador_opcoes, global_p
                     {tab === 'tutoriais' && (
                         <ConfigurarForm impl={empresa} checklist={checklist} onClose={onClose} />
                     )}
+
+                    {tab === 'meli' && <DadosMeliTab empresa={empresa} />}
 
                     {tab === 'dados' && (
                         <div className="space-y-4">

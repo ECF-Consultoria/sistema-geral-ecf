@@ -8,6 +8,7 @@ use App\Models\MlbImplementacao;
 use App\Models\PoloAnunciosAtivos;
 use App\Models\User;
 use App\Services\EcfDriveService;
+use App\Services\Polos\DadosMeliPolos;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -120,6 +121,23 @@ class MlbImplementacaoController extends Controller
      * @see EcfDriveService::sellerMetricasMensal()
      * @see EcfDriveService::sellerMedalhas()
      */
+    /**
+     * Aba "Dados Meli" da ficha (TKT-0049): reputação (termômetro) e Central de Promoções lidas
+     * AO VIVO no Mercado Livre com o token da empresa. Mesma régua de acesso da ficha.
+     * GMV Polos e logística continuam vindo do dadosMl() (ECF Drive).
+     */
+    public function dadosMeli(Request $request, MlbImplementacao $impl, DadosMeliPolos $dadosMeli): JsonResponse
+    {
+        $this->checkAccess($request);
+
+        $impl->load('empresa.mlToken');
+        if ($impl->empresa === null) {
+            return response()->json(['situacao' => 'sem_cust']);
+        }
+
+        return response()->json($dadosMeli->ler($impl->empresa, $request->boolean('atualizar')));
+    }
+
     public function dadosMl(Request $request, MlbImplementacao $impl): JsonResponse
     {
         // Gate 403 — mesma lógica da ficha (admin / perms.empresas / role pub)

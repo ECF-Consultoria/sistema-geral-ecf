@@ -39,7 +39,8 @@ import MetasPanel from './components/MetasPanel';
 import EntrantesM0Panel from './components/EntrantesM0Panel';
 import TarefasPanel from './components/TarefasPanel';
 import ModoTV from './components/ModoTV';
-import ImplModal, { AnunciosAtivosMl } from '@/Pages/Mlb/components/ImplModal';
+import ImplModal from '@/Pages/Mlb/components/ImplModal';
+import { AnunciosAtivosMl } from '@/Pages/Mlb/components/AnunciosAtivosMl';
 import NovaImplModal from '@/Pages/Mlb/components/NovaImplModal';
 
 // ─── Domínio (strings EXATAS — chaves de comparação no banco) ─────────────────────
