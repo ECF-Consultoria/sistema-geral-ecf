@@ -161,7 +161,7 @@ const toneFase = (f) => TONE_FASE[f] ?? 'neutral';
 // Coluna do indicador → lente onde ela é editável (p/ navegar ao clicar). null = visível em todas.
 const COL_LENTE = {
     situacao: null, responsavel: 'geral', fase: 'geral', estagio: 'geral', envio: 'geral',
-    acesso_colaborador: 'acessos', planilha_produtos: 'produtos', listagem: 'produtos', publicacao: 'produtos',
+    acesso_colaborador: 'acessos', listagem: 'produtos', publicacao: 'produtos',
     me1: 'logistica', integradora: 'logistica', places: 'logistica', erp: 'logistica', fin_status: 'financeiro',
 };
 
@@ -189,20 +189,6 @@ function situacaoDe(e) {
     return f.length ? f : ['ok'];
 }
 
-// ── Link do grupo de WhatsApp ───────────────────────────────────────────────────────
-// O time cola o que tiver na mão: convite (chat.whatsapp.com/XXXX), wa.me/55… e às vezes
-// sem o protocolo. Guardamos o texto como veio; só o href é normalizado na hora de abrir.
-function hrefWhats(v) {
-    const s = String(v ?? '').trim();
-    if (!s) return null;
-    return /^https?:\/\//i.test(s) ? s : `https://${s.replace(/^\/+/, '')}`;
-}
-// Rótulo curto p/ o funil de filtro: só o "miolo" do link (o convite inteiro estoura a lista).
-function encurtaLink(v) {
-    const s = String(v ?? '').trim().replace(/^https?:\/\//i, '').replace(/\/+$/, '');
-    return s.length > 34 ? `${s.slice(0, 18)}…${s.slice(-12)}` : s;
-}
-
 // Texto livre (observação do cliente) → uma linha curta para caber no funil do filtro.
 // As quebras de linha viram espaço: o dropdown é de uma linha só.
 function encurtaTexto(v, max = 60) {
@@ -219,7 +205,7 @@ function fmtDataBR(v) {
 // Campos de select editável cujo valor criado inline vira opção para as demais empresas
 // (alimenta `valoresPresentes`). `fase` entra aqui só para reaproveitar valores legados no
 // dropdown — criar fase nova é bloqueado no EditSelect (ver `criavel`).
-const CAMPOS_CRIAVEIS = ['fase', 'polo', 'status_entrada', 'chance_entrada', 'reuniao_onboarding', 'acesso_colaborador', 'planilha_produtos', 'listagem', 'publicacao', 'decola', 'central_promocao', 'me1', 'integradora', 'places', 'erp'];
+const CAMPOS_CRIAVEIS = ['fase', 'polo', 'reuniao_onboarding', 'acesso_colaborador', 'listagem', 'publicacao', 'decola', 'central_promocao', 'me1', 'integradora', 'places', 'erp'];
 
 // ─── Edição em MASSA ────────────────────────────────────────────────────────────────
 // Campos que exigem ficha (o backend IGNORA empresas sem ficha p/ estes; fase/polo não).
@@ -608,39 +594,6 @@ function EditText({ e, campo, onSave, onCriar, placeholder = '—', wide }) {
     );
 }
 
-// Link do grupo de WhatsApp: mesma célula-fantasma do EditText + atalho p/ abrir o grupo.
-// O input guarda a URL inteira (editável); o ícone só aparece quando há link salvo.
-function EditLink({ e, campo, onSave, onCriar, placeholder = 'link do grupo…' }) {
-    // Hooks SEMPRE no topo — ver nota em EditText (impl_id muda em runtime ao "criar ficha").
-    const [v, setV] = useState(e[campo] ?? '');
-    useEffect(() => { setV(e[campo] ?? ''); }, [e[campo]]);
-    if (exigeFicha(campo, e)) return <SemFicha onCriar={onCriar} />;
-    const salvar = () => {
-        const limpo = (v ?? '').trim();
-        if (limpo !== (e[campo] ?? '')) onSave(e, campo, limpo === '' ? null : limpo);
-    };
-    const href = hrefWhats(e[campo]);
-    return (
-        <div className="flex items-center gap-1 min-w-[210px]">
-            <input
-                type="text"
-                value={v}
-                placeholder={placeholder}
-                onChange={(ev) => setV(ev.target.value)}
-                onBlur={salvar}
-                onKeyDown={(ev) => { if (ev.key === 'Enter') ev.currentTarget.blur(); }}
-                className={cn(CELL_TXT, 'flex-1 min-w-0', v ? 'text-emerald-300/90' : 'text-white/40')}
-            />
-            {href && (
-                <a href={href} target="_blank" rel="noopener noreferrer" title="Abrir o grupo no WhatsApp"
-                    className="shrink-0 rounded-md p-1 text-emerald-300/70 transition hover:bg-emerald-500/10 hover:text-emerald-300">
-                    <ExternalLink size={12} />
-                </a>
-            )}
-        </div>
-    );
-}
-
 function EditDate({ e, campo, onSave, onCriar }) {
     if (exigeFicha(campo, e)) return <SemFicha onCriar={onCriar} />;
     return (
@@ -805,21 +758,14 @@ export default function PolosPainel({
             responsavel:         { key: 'responsavel', label: 'Responsável', accessor: respNome, format: (v) => (v === VAZIO ? '(Sem responsável)' : v) },
             onboarding:          { key: 'onboarding', label: 'Onboarding', type: 'number', filter: false, accessor: (e) => e.onboarding_progresso?.pct ?? null },
             envio:               { key: 'envio', label: 'Envio', accessor: (e) => e.status_envio, format: (v) => (v === VAZIO ? '(Sem envio)' : (STATUS_ENVIO_LABELS[v] ?? v)) },
-            status_entrada:      { key: 'status_entrada', label: 'Status entrada', accessor: (e) => e.status_entrada },
-            chance_entrada:      { key: 'chance_entrada', label: 'Chance entrada', accessor: (e) => e.chance_entrada },
             acesso_colaborador:  { key: 'acesso_colaborador', label: 'Acesso colaborador', accessor: (e) => e.acesso_colaborador },
             gmail_colaborador:   { key: 'gmail_colaborador', label: 'Gmail colaborador', accessor: (e) => e.gmail_colaborador },
             // Automático (TKT-0014): vem da última resposta da Adman pela conta. Vazio = fase
             // que o sistema não confere na Adman (ex.: M0) ou empresa sem Cust ID.
             adman_vinculo:       { key: 'adman_vinculo', label: 'Vínculo Adman', accessor: (e) => e.adman_vinculo, format: (v) => (v === VAZIO ? '(Não verificado)' : v) },
-            grupo_whatsapp:      { key: 'grupo_whatsapp', label: 'Grupo WhatsApp', accessor: (e) => (e.grupo_whatsapp === true ? 'Sim' : e.grupo_whatsapp === false ? 'Não' : null) },
-            // Filtrável de propósito: o uso real é isolar "(Sem link)" e cobrar quem falta.
-            // O funil mostra o link encurtado (a URL inteira estouraria o dropdown).
-            link_whatsapp:       { key: 'link_whatsapp', label: 'Link do Whats', accessor: (e) => e.link_whatsapp, format: (v) => (v === VAZIO ? '(Sem link)' : encurtaLink(v)) },
             reuniao_onboarding:  { key: 'reuniao_onboarding', label: 'Reunião onboarding', accessor: (e) => e.reuniao_onboarding },
             data_solicitacao:    { key: 'data_solicitacao', label: 'Data solicitação', type: 'date', accessor: (e) => e.data_solicitacao, format: (v) => (v === VAZIO ? '(Vazios)' : fmtDataBR(v)) },
             data_cadastro:       { key: 'data_cadastro', label: 'Cadastro', type: 'date', sortable: true, accessor: (e) => e.data_cadastro, format: (v) => (v === VAZIO ? '(Sem data)' : fmtDataBR(v)) },
-            planilha_produtos:   { key: 'planilha_produtos', label: 'Planilha produtos', accessor: (e) => e.planilha_produtos },
             listagem:            { key: 'listagem', label: 'Listagem', accessor: (e) => e.listagem },
             publicacao:          { key: 'publicacao', label: 'Publicação', accessor: (e) => e.publicacao },
             decola:              { key: 'decola', label: 'Decola', accessor: (e) => e.decola },
@@ -834,8 +780,8 @@ export default function PolosPainel({
             // têm até 92 caracteres e estourariam a célula e o dropdown.
             produtos_perfil:     { key: 'produtos_perfil', label: 'Perfil produtos', accessor: (e) => e.produtos_perfil, format: (v) => (v === VAZIO ? '(Sem resposta)' : (PERFIL_PRODUTOS_CURTO[v] ?? v)) },
             canais_faturamento:  { key: 'canais_faturamento', label: 'Outros canais', accessor: (e) => e.canais_faturamento, format: (v) => (v === VAZIO ? '(Sem resposta)' : (CANAIS_CURTO[v] ?? v)) },
-            // Texto livre — não há dicionário de rótulo curto. Filtrável pelo mesmo motivo
-            // do link_whatsapp: o uso real é isolar "(Sem observação)" e ler quem escreveu.
+            // Texto livre — não há dicionário de rótulo curto. Filtrável de propósito: o uso
+            // real é isolar "(Sem observação)" e ler quem escreveu.
             obs_publicacao:      { key: 'obs_publicacao', label: 'Obs. publicação', accessor: (e) => e.obs_publicacao, format: (v) => (v === VAZIO ? '(Sem observação)' : encurtaTexto(v)) },
             // Opção "jardinagem/otimização de anúncios" marcada pelo cliente abaixo da Planilha
             // de Produtos (TKT-0010). 'Sim' ou vazio — desmarcado não quer dizer "não quer".
@@ -1050,11 +996,8 @@ export default function PolosPainel({
         { campo: 'polo',               label: 'Polo',               tipo: 'select', opcoes: opcPolo },
         { campo: 'responsavel_id',     label: 'Responsável',        tipo: 'select', opcoes: opcResp },
         { campo: 'status_envio',       label: 'Envio do link',      tipo: 'select', opcoes: opcEnvio },
-        { campo: 'status_entrada',     label: 'Status entrada',     tipo: 'select', opcoes: enumOpc('status_entrada') },
-        { campo: 'chance_entrada',     label: 'Chance entrada',     tipo: 'select', opcoes: enumOpc('chance_entrada') },
         { campo: 'reuniao_onboarding', label: 'Reunião onboarding', tipo: 'select', opcoes: enumOpc('reuniao_onboarding') },
         { campo: 'acesso_colaborador', label: 'Acesso colaborador', tipo: 'select', opcoes: enumOpc('acesso_colaborador') },
-        { campo: 'planilha_produtos',  label: 'Planilha produtos',  tipo: 'select', opcoes: enumOpc('planilha_produtos') },
         { campo: 'listagem',           label: 'Listagem',           tipo: 'select', opcoes: enumOpc('listagem') },
         { campo: 'publicacao',         label: 'Publicação',         tipo: 'select', opcoes: enumOpc('publicacao') },
         { campo: 'decola',             label: 'Decola',             tipo: 'select', opcoes: enumOpc('decola') },
@@ -1063,7 +1006,6 @@ export default function PolosPainel({
         { campo: 'integradora',        label: 'Integradora',        tipo: 'select', opcoes: enumOpc('integradora') },
         { campo: 'places',             label: 'Places',             tipo: 'select', opcoes: enumOpc('places') },
         { campo: 'erp',                label: 'ERP',                tipo: 'select', opcoes: enumOpc('erp') },
-        { campo: 'grupo_whatsapp',     label: 'Grupo WhatsApp',     tipo: 'bool' },
         { campo: 'campanha_criada',    label: 'Campanha',           tipo: 'bool' },
         { campo: 'data_solicitacao',   label: 'Data solicitação',   tipo: 'date' },
     ], [opcFase, opcPolo, opcResp, opcoes]);
@@ -1825,18 +1767,18 @@ const COLS_POR_LENTE = {
     // Produtos → Logística → Financeiro admin → Ações). As fin_* só entram p/ admin (colsDaLente).
     geral: [
         'data_cadastro',
-        'fase', 'estagio', 'polo', 'responsavel', 'onboarding', 'envio', 'status_entrada', 'chance_entrada',
-        'acesso_colaborador', 'gmail_colaborador', 'adman_vinculo', 'grupo_whatsapp', 'link_whatsapp', 'reuniao_onboarding', 'canais_faturamento', 'data_solicitacao',
-        'planilha_produtos', 'listagem', 'publicacao', 'decola', 'campanha_criada', 'central_promocao', 'obs_publicacao', 'jardinagem',
+        'fase', 'estagio', 'polo', 'responsavel', 'onboarding', 'envio',
+        'acesso_colaborador', 'gmail_colaborador', 'adman_vinculo', 'reuniao_onboarding', 'canais_faturamento', 'data_solicitacao',
+        'listagem', 'publicacao', 'decola', 'campanha_criada', 'central_promocao', 'obs_publicacao', 'jardinagem',
         'contextos_logistica', 'me1', 'integradora', 'produtos_perfil', 'places', 'erp',
         'fin_faturamento', 'fin_meta', 'fin_pct', 'fin_ads', 'fin_status',
         '__acoes__',
     ],
-    acessos:    ['acesso_colaborador', 'gmail_colaborador', 'adman_vinculo', 'grupo_whatsapp', 'link_whatsapp', 'reuniao_onboarding', 'canais_faturamento', 'data_solicitacao'],
+    acessos:    ['acesso_colaborador', 'gmail_colaborador', 'adman_vinculo', 'reuniao_onboarding', 'canais_faturamento', 'data_solicitacao'],
     // 'obs_publicacao' fecha o bloco: é a resposta do CLIENTE sobre a publicação, ao lado
     // das colunas que a equipe preenche sobre o mesmo assunto.
     // 'jardinagem' também é resposta do cliente, marcada logo abaixo da Planilha de Produtos.
-    produtos:   ['planilha_produtos', 'listagem', 'publicacao', 'decola', 'campanha_criada', 'central_promocao', 'obs_publicacao', 'jardinagem'],
+    produtos:   ['listagem', 'publicacao', 'decola', 'campanha_criada', 'central_promocao', 'obs_publicacao', 'jardinagem'],
     // 'produtos_perfil' vive aqui, ao lado do ME1: é a resposta do cliente que decide o ME1.
     logistica:  ['contextos_logistica', 'me1', 'integradora', 'produtos_perfil', 'places', 'erp'],
     financeiro: ['fin_faturamento', 'fin_meta', 'fin_pct', 'fin_ads', 'fin_status'],
@@ -2147,21 +2089,16 @@ const LinhaPainel = memo(function LinhaPainel({ e, selecionada, onToggleSel, len
                 ) : <span className="text-white/20 text-[12px]">—</span>}
             </td>
         ),
-        status_entrada: <td className={td}><div className="min-w-[140px]"><EditSelect e={e} campo="status_entrada" opcoes={opcoes.status_entrada} presentes={valoresPresentes.status_entrada} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
-        chance_entrada: <td className={td}><div className="min-w-[110px]"><EditSelect e={e} campo="chance_entrada" opcoes={opcoes.chance_entrada} presentes={valoresPresentes.chance_entrada} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
 
         // ── Acessos ──
         acesso_colaborador: <td className={td}><div className="min-w-[140px]"><EditSelect e={e} campo="acesso_colaborador" opcoes={opcoes.acesso_colaborador} presentes={valoresPresentes.acesso_colaborador} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
         gmail_colaborador: <td className={td}><div className="min-w-[200px]"><EditText e={e} campo="gmail_colaborador" onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} placeholder="gmail…" wide /></div></td>,
         adman_vinculo: <td className={td}><CelVinculoAdman e={e} /></td>,
-        grupo_whatsapp: <td className={td}><EditToggle e={e} campo="grupo_whatsapp" onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} /></td>,
-        link_whatsapp: <td className={td}><EditLink e={e} campo="link_whatsapp" onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} /></td>,
         reuniao_onboarding: <td className={td}><div className="min-w-[130px]"><EditSelect e={e} campo="reuniao_onboarding" opcoes={opcoes.reuniao_onboarding} presentes={valoresPresentes.reuniao_onboarding} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
         canais_faturamento: <td className={td}><CelResposta valor={e.canais_faturamento} curto={CANAIS_CURTO} /></td>,
         data_solicitacao: <td className={td}><div className="min-w-[140px]"><EditDate e={e} campo="data_solicitacao" onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} /></div></td>,
 
         // ── Produtos & publicação ──
-        planilha_produtos: <td className={td}><div className="min-w-[130px]"><EditSelect e={e} campo="planilha_produtos" opcoes={opcoes.planilha_produtos} presentes={valoresPresentes.planilha_produtos} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
         listagem: <td className={td}><div className="min-w-[150px]"><EditSelect e={e} campo="listagem" opcoes={opcoes.listagem} presentes={valoresPresentes.listagem} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
         publicacao: <td className={td}><div className="min-w-[130px]"><EditSelect e={e} campo="publicacao" opcoes={opcoes.publicacao} presentes={valoresPresentes.publicacao} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
         decola: <td className={td}><div className="min-w-[140px]"><EditSelect e={e} campo="decola" opcoes={opcoes.decola} presentes={valoresPresentes.decola} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} />{e.decola_ml_ativo && <SeloDecolaMl />}</div></td>,

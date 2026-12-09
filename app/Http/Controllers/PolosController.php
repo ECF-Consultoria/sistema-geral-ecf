@@ -833,21 +833,16 @@ class PolosController extends Controller
             ['key' => 'responsavel',         'label' => 'Responsável',         'tipo' => 'texto'],
             ['key' => 'onboarding',          'label' => 'Onboarding',          'tipo' => 'percentual'],
             ['key' => 'envio',               'label' => 'Envio',               'tipo' => 'texto'],
-            ['key' => 'status_entrada',      'label' => 'Status entrada',      'tipo' => 'texto'],
-            ['key' => 'chance_entrada',      'label' => 'Chance entrada',      'tipo' => 'texto'],
             // ── Acessos ──
             ['key' => 'acesso_colaborador',  'label' => 'Acesso colaborador',  'tipo' => 'texto'],
             ['key' => 'gmail_colaborador',   'label' => 'Gmail colaborador',   'tipo' => 'texto'],
             // Automático, da última resposta da Adman (TKT-0014) — ver VinculoAdmanPolos.
             ['key' => 'adman_vinculo',       'label' => 'Vínculo Adman',       'tipo' => 'texto'],
-            ['key' => 'grupo_whatsapp',      'label' => 'Grupo WhatsApp',      'tipo' => 'texto'],
-            ['key' => 'link_whatsapp',       'label' => 'Link do Whats',       'tipo' => 'texto'],
             ['key' => 'reuniao_onboarding',  'label' => 'Reunião onboarding',  'tipo' => 'texto'],
             // Resposta do cliente no link do Onboarding (JSON, não coluna).
             ['key' => 'canais_faturamento',  'label' => 'Outros canais',       'tipo' => 'texto'],
             ['key' => 'data_solicitacao',    'label' => 'Data solicitação',    'tipo' => 'data'],
             // ── Produtos ──
-            ['key' => 'planilha_produtos',   'label' => 'Planilha produtos',   'tipo' => 'texto'],
             ['key' => 'listagem',            'label' => 'Listagem',            'tipo' => 'texto'],
             ['key' => 'publicacao',          'label' => 'Publicação',          'tipo' => 'texto'],
             ['key' => 'decola',              'label' => 'Decola',              'tipo' => 'texto'],

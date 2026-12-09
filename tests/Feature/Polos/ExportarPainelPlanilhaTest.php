@@ -158,8 +158,13 @@ class ExportarPainelPlanilhaTest extends TestCase
         $this->assertSame('Cust ID', $header[1]);
         $this->assertSame('Situação', $header[2]);
 
-        foreach (['Fase', 'Polo', 'Responsável', 'Onboarding', 'Envio', 'ME1', 'ERP', 'Link do Whats'] as $col) {
+        foreach (['Fase', 'Polo', 'Responsável', 'Onboarding', 'Envio', 'ME1', 'ERP'] as $col) {
             $this->assertContains($col, $header, "coluna '{$col}' sumiu da planilha");
+        }
+
+        // TKT-0052: colunas que o time deixou de usar saíram do painel e da planilha.
+        foreach (['Status entrada', 'Chance entrada', 'Grupo WhatsApp', 'Link do Whats', 'Planilha produtos'] as $col) {
+            $this->assertNotContains($col, $header, "coluna '{$col}' voltou para a planilha");
         }
 
         // Sem colunas repetidas — cabeçalho duplicado quebra o filtro do Sheets.

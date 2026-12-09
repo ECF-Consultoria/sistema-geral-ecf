@@ -27,8 +27,6 @@ const DONUT_CFG = {
     envio:              { label: 'Envio do link',   icone: Send,        centro: 'empresas' },
     situacao:           { label: 'Precisa de ação', icone: ShieldAlert, centro: 'pendências' },
     acesso_colaborador: { label: 'Acesso colaborador',                  centro: 'empresas' },
-    grupo_whatsapp:     { label: 'Grupo de WhatsApp',                   centro: 'empresas' },
-    planilha_produtos:  { label: 'Planilha produtos',                   centro: 'empresas' },
     listagem:           { label: 'Listagem',                            centro: 'empresas' },
     publicacao:         { label: 'Publicação',                          centro: 'empresas' },
     decola:             { label: 'Decola',                              centro: 'empresas' },
@@ -47,13 +45,11 @@ const DONUTS_POR_LENTE = {
         { col: 'envio',              tone: 'envio' },
         { col: 'situacao',           tone: 'situacao' },      // "Precisa de ação"
         { col: 'acesso_colaborador', tone: 'valor', principal: true }, // Acessos
-        { col: 'planilha_produtos',  tone: 'valor', principal: true }, // Produtos
+        { col: 'listagem',           tone: 'valor', principal: true }, // Produtos
         { col: 'erp',                tone: 'valor', principal: true }, // Logística
     ],
-    acessos:   [{ col: 'acesso_colaborador', tone: 'valor', principal: true },
-                { col: 'grupo_whatsapp',     tone: 'valor' }],
-    produtos:  [{ col: 'planilha_produtos', tone: 'valor', principal: true },
-                { col: 'listagem',          tone: 'valor' },
+    acessos:   [{ col: 'acesso_colaborador', tone: 'valor', principal: true }],
+    produtos:  [{ col: 'listagem',          tone: 'valor', principal: true },
                 { col: 'publicacao',        tone: 'valor' },
                 { col: 'decola',            tone: 'valor' }],
     logistica: [{ col: 'erp',         tone: 'valor', principal: true },
