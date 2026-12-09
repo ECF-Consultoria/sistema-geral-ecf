@@ -66,7 +66,7 @@ const BLOCO_DE = {
     status_entrada: 'identificacao', chance_entrada: 'identificacao',
     acesso_colaborador: 'acessos', gmail_colaborador: 'acessos', grupo_whatsapp: 'acessos', link_whatsapp: 'acessos', reuniao_onboarding: 'acessos',
     planilha_produtos: 'produtos', listagem: 'produtos', publicacao: 'produtos', decola: 'produtos', campanha_criada: 'produtos', central_promocao: 'produtos',
-    contextos_logistica: 'logistica', me1: 'logistica', integradora: 'logistica', places: 'logistica', erp: 'logistica',
+    contextos_logistica: 'logistica', me1: 'logistica', integracao_me1: 'logistica', integradora: 'logistica', places: 'logistica', erp: 'logistica',
 };
 // Campos que dão pra salvar SEM ficha (via empresas.update). O resto exige ficha.
 const SEM_FICHA_OK = ['fase', 'polo'];
@@ -144,8 +144,8 @@ function TagFase({ fase, polo }) {
 
 // Cor do texto por valor de onboarding (verde=ok · âmbar=em progresso · vermelho=bloqueio).
 // Espelha a classificação da ficha (corStatus) — só a cor do texto, p/ a grade escaneável.
-const VAL_POS  = ['Com acesso', 'Já enviado', 'Já listado', 'Concluído', 'Concluido', 'Sim', 'Ativo', 'Checklist realizado', 'Feito', 'Alta'];
-const VAL_PROG = ['Pronto para listar', 'Estágio 2', 'Em contratação', 'Realizando checklist', 'Solicitado', 'Precisa de ME1', 'Aguardando contato', 'Conversando com cliente', 'Pendente com integradora', 'Preenchendo tabela', 'Verificando', 'Agendada', 'em contato', 'Média', 'Reserva - entrada prox mês', 'Mensagem Enviada', 'Falta Aceitar', 'Verificar'];
+const VAL_POS  = ['Configurado', 'Com acesso', 'Já enviado', 'Já listado', 'Concluído', 'Concluido', 'Sim', 'Ativo', 'Checklist realizado', 'Feito', 'Alta'];
+const VAL_PROG = ['Configurar', 'Aguardando Ativação', 'Pronto para listar', 'Estágio 2', 'Em contratação', 'Realizando checklist', 'Solicitado', 'Precisa de ME1', 'Aguardando contato', 'Conversando com cliente', 'Pendente com integradora', 'Preenchendo tabela', 'Verificando', 'Agendada', 'em contato', 'Média', 'Reserva - entrada prox mês', 'Mensagem Enviada', 'Falta Aceitar', 'Verificar'];
 const VAL_NEG  = ['Sem acesso', 'Banida', 'Protocolo Churn', 'Desistência', 'Churn', 'Encerrado', 'Não', 'Não enviado', 'Suspensa', 'Falta informação', 'Falta emissor fiscal', 'Falta certificado A1', 'Falta endereço fiscal', 'Baixo', 'Abandonou o projeto', 'Não compareceu', 'Não responde', 'Não tem CNPJ', 'Não tem conta ML'];
 function corValor(v) {
     if (!v) return 'text-white/25';
@@ -211,7 +211,7 @@ const CAMPOS_CRIAVEIS = ['fase', 'polo', 'reuniao_onboarding', 'acesso_colaborad
 
 // ─── Edição em MASSA ────────────────────────────────────────────────────────────────
 // Campos que exigem ficha (o backend IGNORA empresas sem ficha p/ estes; fase/polo não).
-const CAMPOS_SO_FICHA = ['responsavel_id', 'status_envio', 'status_entrada', 'chance_entrada', 'reuniao_onboarding', 'acesso_colaborador', 'gmail_colaborador', 'grupo_whatsapp', 'planilha_produtos', 'listagem', 'publicacao', 'decola', 'campanha_criada', 'central_promocao', 'contextos_logistica', 'me1', 'integradora', 'places', 'erp', 'data_solicitacao'];
+const CAMPOS_SO_FICHA = ['responsavel_id', 'status_envio', 'status_entrada', 'chance_entrada', 'reuniao_onboarding', 'acesso_colaborador', 'gmail_colaborador', 'grupo_whatsapp', 'planilha_produtos', 'listagem', 'publicacao', 'decola', 'campanha_criada', 'central_promocao', 'contextos_logistica', 'me1', 'integracao_me1', 'integradora', 'places', 'erp', 'data_solicitacao'];
 
 // Caixa de seleção temática (mesmo visual do AutoFiltro). state: 'on' | 'off' | 'ind'.
 function CaixaSel({ state }) {
@@ -783,6 +783,8 @@ export default function PolosPainel({
             central_promocao:    { key: 'central_promocao', label: 'Central de Promoção ⟳', dica: DICA_AUTO_ML.central_promocao, accessor: (e) => e.central_promocao },
             contextos_logistica: { key: 'contextos_logistica', label: 'Contextos logística', accessor: (e) => e.contextos_logistica },
             me1:                 { key: 'me1', label: 'ME1 ⟳', dica: DICA_AUTO_ML.me1, accessor: (e) => e.me1 },
+            // TKT-0053: vira "Configurar" quando um produto da Planilha entra na regra do ME1.
+            integracao_me1:      { key: 'integracao_me1', label: 'Integração anúncios ME1', accessor: (e) => e.integracao_me1 },
             integradora:         { key: 'integradora', label: 'Integradora', accessor: (e) => e.integradora },
             // ── Respostas do CLIENTE no link do Onboarding (somente leitura) ──
             // O accessor devolve a resposta CRUA (é a identidade do filtro); `format` encurta
@@ -1013,6 +1015,7 @@ export default function PolosPainel({
         { campo: 'decola',             label: 'Decola',             tipo: 'select', opcoes: enumOpc('decola') },
         { campo: 'central_promocao',   label: 'Central de Promoção', tipo: 'select', opcoes: enumOpc('central_promocao') },
         { campo: 'me1',                label: 'ME1',                tipo: 'select', opcoes: enumOpc('me1') },
+        { campo: 'integracao_me1',     label: 'Integração anúncios ME1', tipo: 'select', opcoes: enumOpc('integracao_me1') },
         { campo: 'integradora',        label: 'Integradora',        tipo: 'select', opcoes: enumOpc('integradora') },
         { campo: 'places',             label: 'Places',             tipo: 'select', opcoes: enumOpc('places') },
         { campo: 'erp',                label: 'ERP',                tipo: 'select', opcoes: enumOpc('erp') },
@@ -1791,7 +1794,7 @@ const COLS_POR_LENTE = {
         'fase', 'estagio', 'polo', 'responsavel', 'onboarding', 'envio',
         'acesso_colaborador', 'gmail_colaborador', 'adman_vinculo', 'ml_vinculo', 'reuniao_onboarding', 'canais_faturamento', 'data_solicitacao',
         'listagem', 'publicacao', 'anuncios_ativos', 'decola', 'campanha_criada', 'central_promocao', 'obs_publicacao', 'jardinagem',
-        'contextos_logistica', 'me1', 'integradora', 'produtos_perfil', 'places', 'erp',
+        'contextos_logistica', 'me1', 'integracao_me1', 'integradora', 'produtos_perfil', 'places', 'erp',
         'fin_faturamento', 'fin_meta', 'fin_pct', 'fin_ads', 'fin_status',
         '__acoes__',
     ],
@@ -1801,7 +1804,7 @@ const COLS_POR_LENTE = {
     // 'jardinagem' também é resposta do cliente, marcada logo abaixo da Planilha de Produtos.
     produtos:   ['listagem', 'publicacao', 'anuncios_ativos', 'decola', 'campanha_criada', 'central_promocao', 'obs_publicacao', 'jardinagem'],
     // 'produtos_perfil' vive aqui, ao lado do ME1: é a resposta do cliente que decide o ME1.
-    logistica:  ['contextos_logistica', 'me1', 'integradora', 'produtos_perfil', 'places', 'erp'],
+    logistica:  ['contextos_logistica', 'me1', 'integracao_me1', 'integradora', 'produtos_perfil', 'places', 'erp'],
     financeiro: ['fin_faturamento', 'fin_meta', 'fin_pct', 'fin_ads', 'fin_status'],
 };
 
@@ -2085,6 +2088,23 @@ const DICA_AUTO_ML = {
     places:           'Automático: quando o Mercado Livre mostra o Places (Agências) ativo na conta, o sistema marca "Ativo" todo dia às 08:50. Os outros valores continuam manuais.',
 };
 
+// Embaixo da "Integração anúncios ME1" (TKT-0053): de onde veio o valor. "auto" = a regra
+// da Planilha de Produtos marcou "Configurar" (com o produto e o motivo); a equipe editando
+// vira "alterado manualmente" — até o próximo produto entrar na regra.
+function OrigemIntegracaoMe1({ e }) {
+    if (e.integracao_me1_origem === 'auto' && e.integracao_me1_motivo) {
+        return (
+            <span className="mt-1 block max-w-[220px] truncate text-[10px] font-medium text-amber-300/80" title={e.integracao_me1_motivo}>
+                auto · {e.integracao_me1_motivo}
+            </span>
+        );
+    }
+    if (e.integracao_me1_origem === 'manual') {
+        return <span className="mt-1 block whitespace-nowrap text-[10px] text-white/40">alterado manualmente</span>;
+    }
+    return null;
+}
+
 function SeloAutomaticoMl({ titulo }) {
     return (
         <span className="mt-1 block whitespace-nowrap text-[10px] font-medium text-emerald-300/80" title={titulo}>
@@ -2179,6 +2199,7 @@ const LinhaPainel = memo(function LinhaPainel({ e, selecionada, onToggleSel, len
         // ── Logística ──
         contextos_logistica: <td className={td}><div className="min-w-[240px]"><EditText e={e} campo="contextos_logistica" onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} placeholder="anotação…" wide /></div></td>,
         me1: <td className={td}><div className="min-w-[160px]"><EditSelect e={e} campo="me1" opcoes={opcoes.me1} presentes={valoresPresentes.me1} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} />{e.auto_ml?.me1 && <SeloAutomaticoMl titulo={DICA_AUTO_ML.me1} />}</div></td>,
+        integracao_me1: <td className={td}><div className="min-w-[170px]"><EditSelect e={e} campo="integracao_me1" opcoes={opcoes.integracao_me1} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} criavel={false} /><OrigemIntegracaoMe1 e={e} /></div></td>,
         integradora: <td className={td}><div className="min-w-[130px]"><EditSelect e={e} campo="integradora" opcoes={opcoes.integradora} presentes={valoresPresentes.integradora} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} /></div></td>,
         produtos_perfil: <td className={td}><CelResposta valor={e.produtos_perfil} curto={PERFIL_PRODUTOS_CURTO} /></td>,
         places: <td className={td}><div className="min-w-[150px]"><EditSelect e={e} campo="places" opcoes={opcoes.places} presentes={valoresPresentes.places} onSave={on.salvarCampo} onCriar={() => on.criarOnboarding(e)} cor={corValor} />{e.auto_ml?.places && <SeloAutomaticoMl titulo={DICA_AUTO_ML.places} />}</div></td>,

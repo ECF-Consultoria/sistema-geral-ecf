@@ -3,6 +3,7 @@ import axios from 'axios';
 import { Check, BookOpen, Save, AlertCircle, X, ExternalLink, Search, ChevronRight, Copy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SpreadsheetGrid } from '@/Components/SpreadsheetGrid';
+import { analisarEmbalagem } from '@/Pages/Mlb/components/mercadoEnvios';
 import {
     PRECIF_LINHA_VAZIA,
     CAMPOS_PRECIFICACAO,
@@ -282,6 +283,87 @@ const PROD_GRUPOS = [
     ] },
 ];
 
+// ─── Medidas da embalagem com volumes (TKT-0053) ────────────────────────────────
+// Volume 1 = os campos de sempre (altura_emb…); "+ Adicionar volume" grava os demais em
+// `volumes_extras` (campo do produto: numa variação, vale para o grupo todo). A conferência
+// dos limites do Mercado Envios é em tempo real (mercadoEnvios.js, espelho do servidor).
+const CAMPOS_VOLUME_1 = [
+    { id: 'altura_emb',  label: 'Altura',       dica: 'cm' },
+    { id: 'largura_emb', label: 'Largura',      dica: 'cm' },
+    { id: 'prof_emb',    label: 'Profundidade', dica: 'cm' },
+    { id: 'peso_emb_kg', label: 'Peso',         dica: 'kg' },
+];
+const CAMPOS_VOLUME_EXTRA = [
+    { id: 'altura',  label: 'Altura',       dica: 'cm' },
+    { id: 'largura', label: 'Largura',      dica: 'cm' },
+    { id: 'prof',    label: 'Profundidade', dica: 'cm' },
+    { id: 'peso',    label: 'Peso',         dica: 'kg' },
+];
+const AVISO_ME1 = 'Este produto vai ser enviado por ME1. Pode seguir preenchendo: a equipe ECF cuida da configuração do envio.';
+
+function MedidasEmbalagem({ row, onEdit }) {
+    const extras = Array.isArray(row.volumes_extras) ? row.volumes_extras : [];
+    const { motivos, vaiPorMe1 } = analisarEmbalagem(row);
+    const editExtra = (i, campo, v) => onEdit('volumes_extras', extras.map((x, j) => (j === i ? { ...x, [campo]: v } : x)));
+    const addExtra  = () => onEdit('volumes_extras', [...extras, { altura: '', largura: '', prof: '', peso: '' }]);
+    const delExtra  = (i) => onEdit('volumes_extras', extras.filter((_, j) => j !== i));
+
+    const volumes = [
+        { campos: CAMPOS_VOLUME_1, valor: (k) => row[k], mudar: (k, v) => onEdit(k, v) },
+        ...extras.map((x, i) => ({
+            campos: CAMPOS_VOLUME_EXTRA, valor: (k) => x?.[k], mudar: (k, v) => editExtra(i, k, v), remover: () => delExtra(i),
+        })),
+    ];
+
+    return (
+        <div>
+            <p className="text-white/40 text-[11px] uppercase tracking-wider mb-2">Medidas da embalagem</p>
+            <div className="space-y-3">
+                {volumes.map((vol, i) => {
+                    const m = motivos[i] ?? [];
+                    const alerta = m.length > 0;
+                    return (
+                        <div key={i} className={cn('rounded-xl', alerta && 'border border-amber-500/30 bg-amber-500/[0.06] p-3')}>
+                            {volumes.length > 1 && (
+                                <div className="mb-2 flex items-center justify-between gap-2">
+                                    <span className="text-white/55 text-[12px] font-semibold">Volume {i + 1}</span>
+                                    {vol.remover && (
+                                        <button type="button" onClick={vol.remover}
+                                            className="text-white/35 hover:text-red-300 text-[12px] transition">
+                                            Remover volume
+                                        </button>
+                                    )}
+                                </div>
+                            )}
+                            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                                {vol.campos.map((c) => (
+                                    <CampoTexto key={c.id} label={c.label} dica={c.dica} destaque={alerta}
+                                        value={vol.valor(c.id)} onChange={(v) => vol.mudar(c.id, v)} />
+                                ))}
+                            </div>
+                            {alerta && (
+                                <p className="mt-2 text-amber-300 text-[12px]">
+                                    {m.map((t) => t.charAt(0).toUpperCase() + t.slice(1)).join(' · ')}
+                                </p>
+                            )}
+                        </div>
+                    );
+                })}
+            </div>
+            <button type="button" onClick={addExtra}
+                className="mt-3 rounded-xl border border-dashed border-white/[0.15] px-4 py-2 text-white/50 hover:text-white hover:border-white/30 text-[13px] font-medium transition">
+                + Adicionar volume
+            </button>
+            {vaiPorMe1 && (
+                <div className="mt-3 flex items-start gap-2 rounded-lg bg-amber-500/[0.08] border border-amber-500/20 px-3 py-2">
+                    <AlertCircle size={14} className="mt-0.5 shrink-0 text-amber-300" />
+                    <span className="text-amber-200 text-[12px]">{AVISO_ME1}</span>
+                </div>
+            )}
+        </div>
+    );
+}
+
 const PROD_VAZIO = { curva: 'Curva A', sku: '', produto: '', altura: '', largura: '', profundidade: '', peso_kg: '',
     altura_emb: '', largura_emb: '', prof_emb: '', peso_emb_kg: '', estoque: '', especificacoes: '', descricao: '',
     variacao_grupo: '', variacao_tipo: '', variacao_valor: '' };
@@ -538,7 +620,9 @@ function TabelaProdutos({ produtos, onSave }) {
                                 </span></span>
                             </div>
                         )}
-                        {gruposForm.map(g => (
+                        {gruposForm.map(g => g.titulo === 'Medidas da embalagem' ? (
+                            <MedidasEmbalagem key={g.titulo} row={row} onEdit={editProduto} />
+                        ) : (
                             <div key={g.titulo}>
                                 <p className="text-white/40 text-[11px] uppercase tracking-wider mb-2">{g.titulo}</p>
                                 <div className={cn('grid gap-3', g.cols === 3 ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-2 sm:grid-cols-4')}>

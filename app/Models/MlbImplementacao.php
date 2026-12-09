@@ -39,6 +39,11 @@ class MlbImplementacao extends Model
         // Trava de override manual do ME1 (quick 260722-nwc): quando o consultor
         // edita o me1 na mão, esta flag impede que a regra do Mercado Envios o sobrescreva.
         'me1_manual',
+        // Integração anúncios ME1 (TKT-0053): ver aplicarIntegracaoMe1().
+        'integracao_me1',
+        'integracao_me1_origem',
+        'integracao_me1_motivo',
+        'integracao_me1_produtos',
         'integradora',
         'places',
         'erp',
@@ -58,6 +63,7 @@ class MlbImplementacao extends Model
         // 'decola' NÃO tem cast: virou string (ONB_DECOLA_OPCOES) em 2026-08-03.
         'campanha_criada'  => 'boolean',
         'me1_manual'       => 'boolean',
+        'integracao_me1_produtos' => 'array',
         // Rastreio de envio do link (ONB-ENVIO-LINK)
         'link_enviado_em'  => 'datetime',
     ];
@@ -758,7 +764,7 @@ class MlbImplementacao extends Model
 
     /** Maior lado da embalagem não pode passar de 200 cm. */
     public const ME_LADO_MAX_CM = 200;
-    /** Soma dos três lados da embalagem não pode passar de 300 cm. */
+    /** Soma dos DOIS MAIORES lados da embalagem não pode passar de 300 cm (TKT-0053). */
     public const ME_SOMA_MAX_CM = 300;
     /** Peso da embalagem não pode ultrapassar 50 kg. */
     public const ME_PESO_MAX_KG = 50;
@@ -799,40 +805,176 @@ class MlbImplementacao extends Model
     }
 
     /**
-     * Verdadeiro se ALGUM produto da Planilha de Produtos ultrapassa os limites
-     * do Mercado Envios nas MEDIDAS DA EMBALAGEM (altura_emb/largura_emb/prof_emb
-     * em cm e peso_emb_kg em kg):
-     *   - maior lado > 200 cm, OU
-     *   - soma dos três lados > 300 cm, OU
-     *   - peso > 50 kg
+     * Verdadeiro se ALGUM produto da Planilha de Produtos precisa ir por ME1: tem 2+ volumes
+     * ou algum volume da embalagem passa dos limites do Mercado Envios (ver motivosDoVolume).
      *
-     * Usada em MlbImplementacaoController::salvarItem para marcar o campo me1
-     * como "Precisa de ME1" quando o cliente preenche a planilha. Basta um
-     * produto excedente para retornar true.
+     * Usada em MlbImplementacaoController::salvarItem para marcar o campo me1 como
+     * "Precisa de ME1" quando o cliente preenche a planilha. Mesma regra da coluna
+     * "Integração anúncios ME1" e do aviso na tela do cliente (TKT-0053).
      *
      * @param array $produtos Lista de produtos (dados.itens.planilha_produtos.produtos).
      */
     public static function planilhaExcedeMercadoEnvios(array $produtos): bool
     {
-        foreach ($produtos as $p) {
-            if (!is_array($p)) continue;
+        return self::produtosParaMe1($produtos) !== [];
+    }
 
-            $alt  = self::medidaParaNumero($p['altura_emb']  ?? null);
-            $larg = self::medidaParaNumero($p['largura_emb'] ?? null);
-            $prof = self::medidaParaNumero($p['prof_emb']    ?? null);
-            $peso = self::medidaParaNumero($p['peso_emb_kg'] ?? null);
-
-            $maiorLado = max($alt, $larg, $prof);
-            $somaLados = $alt + $larg + $prof;
-
-            if ($maiorLado > self::ME_LADO_MAX_CM
-                || $somaLados > self::ME_SOMA_MAX_CM
-                || $peso > self::ME_PESO_MAX_KG) {
-                return true;
+    /**
+     * Volumes da embalagem de um produto: o 1º são os campos de sempre (altura_emb,
+     * largura_emb, prof_emb, peso_emb_kg); do 2º em diante vêm de `volumes_extras`
+     * ({altura, largura, prof, peso}). Volume extra sem nenhuma medida não conta.
+     *
+     * @return list<array{altura: float, largura: float, prof: float, peso: float}>
+     */
+    public static function volumesDaEmbalagem(array $produto): array
+    {
+        $volumes = [[
+            'altura'  => self::medidaParaNumero($produto['altura_emb']  ?? null),
+            'largura' => self::medidaParaNumero($produto['largura_emb'] ?? null),
+            'prof'    => self::medidaParaNumero($produto['prof_emb']    ?? null),
+            'peso'    => self::medidaParaNumero($produto['peso_emb_kg'] ?? null),
+        ]];
+        foreach ((array) ($produto['volumes_extras'] ?? []) as $v) {
+            if (! is_array($v)) {
+                continue;
+            }
+            $preenchido = false;
+            foreach (['altura', 'largura', 'prof', 'peso'] as $k) {
+                if (trim((string) ($v[$k] ?? '')) !== '') {
+                    $preenchido = true;
+                }
+            }
+            if ($preenchido) {
+                $volumes[] = [
+                    'altura'  => self::medidaParaNumero($v['altura']  ?? null),
+                    'largura' => self::medidaParaNumero($v['largura'] ?? null),
+                    'prof'    => self::medidaParaNumero($v['prof']    ?? null),
+                    'peso'    => self::medidaParaNumero($v['peso']    ?? null),
+                ];
             }
         }
 
-        return false;
+        return $volumes;
+    }
+
+    /**
+     * O que um volume passa dos limites do Mercado Envios Coleta (só medidas da EMBALAGEM):
+     * peso até 50 kg, maior lado até 200 cm e soma dos dois maiores lados até 300 cm.
+     * Espelhado em resources/js/Pages/Mlb/components/mercadoEnvios.js (tela do cliente).
+     *
+     * @param  array{altura: float, largura: float, prof: float, peso: float}  $v
+     * @return list<string>
+     */
+    public static function motivosDoVolume(array $v): array
+    {
+        $lados = [(float) $v['altura'], (float) $v['largura'], (float) $v['prof']];
+        rsort($lados);
+        $motivos = [];
+        if ((float) $v['peso'] > self::ME_PESO_MAX_KG) {
+            $motivos[] = 'peso acima de ' . self::ME_PESO_MAX_KG . ' kg';
+        }
+        if ($lados[0] > self::ME_LADO_MAX_CM) {
+            $motivos[] = 'lado acima de ' . self::ME_LADO_MAX_CM . ' cm';
+        }
+        if ($lados[0] + $lados[1] > self::ME_SOMA_MAX_CM) {
+            $motivos[] = 'soma dos 2 maiores lados acima de ' . self::ME_SOMA_MAX_CM . ' cm';
+        }
+
+        return $motivos;
+    }
+
+    /**
+     * Produtos da planilha que vão por ME1 (2+ volumes ou volume fora do limite), com a
+     * chave (SKU, senão o nome, senão a posição), o nome e o primeiro motivo encontrado.
+     *
+     * @return list<array{chave: string, nome: string, motivo: string}>
+     */
+    public static function produtosParaMe1(array $produtos): array
+    {
+        $lista = [];
+        foreach (array_values($produtos) as $i => $p) {
+            if (! is_array($p)) {
+                continue;
+            }
+            $volumes = self::volumesDaEmbalagem($p);
+            $motivo  = null;
+            if (count($volumes) >= 2) {
+                $motivo = count($volumes) . ' volumes';
+            } else {
+                foreach ($volumes as $n => $v) {
+                    $m = self::motivosDoVolume($v);
+                    if ($m !== []) {
+                        $motivo = $m[0];
+                        break;
+                    }
+                }
+            }
+            if ($motivo === null) {
+                continue;
+            }
+
+            $sku  = trim((string) ($p['sku'] ?? ''));
+            $nome = trim((string) ($p['produto'] ?? ''));
+            $lista[] = [
+                'chave'  => $sku !== '' ? 'sku:' . mb_strtoupper($sku) : ($nome !== '' ? 'nome:' . mb_strtolower($nome) : '#' . $i),
+                'nome'   => $nome !== '' ? $nome : ($sku !== '' ? $sku : 'Produto ' . ($i + 1)),
+                'motivo' => $motivo,
+            ];
+        }
+
+        return $lista;
+    }
+
+    /** Valores da coluna "Integração anúncios ME1" do Painel Polos (TKT-0053). */
+    public const ONB_INTEGRACAO_ME1_OPCOES = [
+        'Não é necessário',
+        'Aguardando Ativação',
+        'Configurar',
+        'Configurado',
+    ];
+
+    /**
+     * Regra automática da "Integração anúncios ME1" (TKT-0053), ao salvar a Planilha de
+     * Produtos: um produto que ENTRA na regra do ME1 (não estava no salvamento anterior)
+     * leva a coluna para "Configurar", inclusive se ela estava "Configurado" — todo produto
+     * novo nessa condição precisa de nova configuração. Salvar de novo os mesmos produtos não
+     * mexe no que a equipe marcou. Devolve o motivo gravado, ou null quando não mudou.
+     */
+    public function aplicarIntegracaoMe1(array $produtos): ?string
+    {
+        $atuais     = self::produtosParaMe1($produtos);
+        $conhecidos = (array) ($this->integracao_me1_produtos ?? []);
+        $chaves     = array_values(array_unique(array_column($atuais, 'chave')));
+        $novos      = array_values(array_filter($atuais, fn ($p) => ! in_array($p['chave'], $conhecidos, true)));
+
+        if ($novos === []) {
+            if ($chaves !== $conhecidos) {
+                // Produto que saiu da regra (ou mudou de nome): guarda o conjunto atual, sem
+                // mexer no status — se voltar a entrar, conta como novo.
+                $this->forceFill(['integracao_me1_produtos' => $chaves])->saveQuietly();
+            }
+
+            return null;
+        }
+
+        $nomes  = array_values(array_unique(array_column($novos, 'nome')));
+        $motivo = "{$novos[0]['motivo']} em {$novos[0]['nome']}"
+            . (count($nomes) > 1 ? ' (+' . (count($nomes) - 1) . ' produto' . (count($nomes) > 2 ? 's' : '') . ')' : '');
+        $anterior = $this->integracao_me1;
+
+        $this->update([
+            'integracao_me1'          => 'Configurar',
+            'integracao_me1_origem'   => 'auto',
+            'integracao_me1_motivo'   => mb_substr($motivo, 0, 255),
+            'integracao_me1_produtos' => $chaves,
+        ]);
+
+        activity('implementacao')
+            ->withProperties(['empresa' => $this->empresa?->nome, 'anterior' => $anterior, 'motivo' => $motivo])
+            ->log('[Onboarding] Integração anúncios ME1 = "Configurar" — ' . $motivo
+                . ' na Planilha de Produtos de "' . $this->empresa?->nome . '" (automático)');
+
+        return $motivo;
     }
 
     /**

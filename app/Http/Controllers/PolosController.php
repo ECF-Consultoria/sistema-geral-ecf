@@ -496,6 +496,10 @@ class PolosController extends Controller
                     'central_promocao'         => $impl?->central_promocao,
                     'contextos_logistica'      => $impl?->contextos_logistica,
                     'me1'                      => $impl?->me1,
+                    // TKT-0053: Integração anúncios ME1 + de onde veio o valor (auto/manual).
+                    'integracao_me1'           => $impl?->integracao_me1,
+                    'integracao_me1_origem'    => $impl?->integracao_me1_origem,
+                    'integracao_me1_motivo'    => $impl?->integracao_me1_motivo,
                     'integradora'              => $impl?->integradora,
                     'places'                   => $impl?->places,
                     'erp'                      => $impl?->erp,
@@ -601,6 +605,7 @@ class PolosController extends Controller
                 'decola'             => MlbImplementacao::ONB_DECOLA_OPCOES,
                 'central_promocao'   => MlbImplementacao::ONB_CENTRAL_PROMOCAO_OPCOES,
                 'me1'                => MlbImplementacao::ONB_ME1_OPCOES,
+                'integracao_me1'     => MlbImplementacao::ONB_INTEGRACAO_ME1_OPCOES,
                 'integradora'        => MlbImplementacao::ONB_INTEGRADORA_OPCOES,
                 'places'             => MlbImplementacao::ONB_PLACES_OPCOES,
                 'erp'                => MlbImplementacao::ONB_ERP_OPCOES,
@@ -874,6 +879,7 @@ class PolosController extends Controller
             // ── Logística ──
             ['key' => 'contextos_logistica', 'label' => 'Contextos logística', 'tipo' => 'texto'],
             ['key' => 'me1',                 'label' => 'ME1',                 'tipo' => 'texto'],
+            ['key' => 'integracao_me1',      'label' => 'Integração anúncios ME1', 'tipo' => 'texto'],
             ['key' => 'integradora',         'label' => 'Integradora',         'tipo' => 'texto'],
             // Resposta do cliente no link do Onboarding — é o que decide o ME1.
             ['key' => 'produtos_perfil',     'label' => 'Perfil produtos',     'tipo' => 'texto'],
@@ -1092,6 +1098,7 @@ class PolosController extends Controller
                 'jardinagem'          => $impl?->querJardinagem() ? 'Sim' : null,
                 'contextos_logistica' => $impl?->contextos_logistica,
                 'me1'                 => $impl?->me1,
+                'integracao_me1'      => $impl?->integracao_me1,
                 'integradora'         => $impl?->integradora,
                 'produtos_perfil'     => $impl?->respostaChecklist('produtos_perfil'),
                 'places'              => $impl?->places,
@@ -1270,7 +1277,7 @@ class PolosController extends Controller
         $EMPRESA = ['fase', 'polo'];
         $IMPL    = ['responsavel_id', 'data_solicitacao', 'acesso_colaborador', 'gmail_colaborador',
                     'grupo_whatsapp', 'planilha_produtos', 'listagem', 'publicacao', 'decola', 'campanha_criada',
-                    'central_promocao', 'contextos_logistica', 'me1', 'integradora', 'places', 'erp',
+                    'central_promocao', 'contextos_logistica', 'me1', 'integracao_me1', 'integradora', 'places', 'erp',
                     // Restauração literal do envio (só o "Desfazer" envia estes — snapshot bruto).
                     'link_enviado_em', 'link_enviado_por'];
         // decola saiu daqui em 2026-08-03: virou texto (ONB_DECOLA_OPCOES).
@@ -1360,6 +1367,10 @@ class PolosController extends Controller
                         // limpar destrava. Server-side (me1_manual não vem do cliente).
                         if ($campo === 'me1' && $valor !== $de) {
                             $mudImpl['me1_manual'] = ($valor !== null && $valor !== '');
+                        }
+                        // TKT-0053: edição da equipe → a célula mostra "alterado manualmente".
+                        if ($campo === 'integracao_me1' && $valor !== $de) {
+                            $mudImpl['integracao_me1_origem'] = 'manual';
                         }
                     }
                 }

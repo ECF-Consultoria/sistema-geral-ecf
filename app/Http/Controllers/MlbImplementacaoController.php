@@ -844,7 +844,15 @@ class MlbImplementacaoController extends Controller
             'integradora'         => ['nullable', 'string', 'max:150'],
             'places'              => ['nullable', 'string', 'max:150'],
             'erp'                 => ['nullable', 'string', 'max:150'],
+            // TKT-0053: lista fechada (ONB_INTEGRACAO_ME1_OPCOES).
+            'integracao_me1'      => ['nullable', 'string', Rule::in(MlbImplementacao::ONB_INTEGRACAO_ME1_OPCOES)],
         ]);
+
+        // Editar a "Integração anúncios ME1" na mão: a tela mostra "alterado manualmente". Não
+        // trava: o próximo produto que entrar na regra volta a coluna para "Configurar".
+        if (array_key_exists('integracao_me1', $validated) && $validated['integracao_me1'] !== $impl->integracao_me1) {
+            $validated['integracao_me1_origem'] = 'manual';
+        }
 
         // Trava manual do ME1 (quick 260722-nwc): ao MUDAR o me1 na mão para um valor
         // concreto, trava para a regra do Mercado Envios não sobrescrever mais; limpar destrava.
@@ -1148,6 +1156,13 @@ class MlbImplementacaoController extends Controller
                         ->log('[Onboarding] ME1 automático limpo — medidas da embalagem voltaram a caber no Mercado Envios na implementação de "' . $impl->empresa->nome . '" (cliente)');
                 }
             }
+        }
+
+        // TKT-0053: produto que entra na regra do ME1 (2+ volumes ou embalagem fora do limite
+        // do Mercado Envios) leva a "Integração anúncios ME1" para "Configurar" — mesmo se a
+        // equipe já tinha marcado "Configurado". Sem trava manual, de propósito.
+        if ($id === 'planilha_produtos' && $campo === 'produtos' && is_array($valor)) {
+            $impl->aplicarIntegracaoMe1($valor);
         }
 
         // TKT-0016: com 2+ produtos na Planilha de Produtos e 2+ com custo na Precificação, o
