@@ -8,7 +8,7 @@ import {
     Sparkles, MegaphoneOff, ShieldAlert, Pencil, Trash2, Check, X,
     Minus, Send, Users, MapPin, GitBranch, SlidersHorizontal, Undo2, Maximize2, Minimize2,
     Archive, Filter, Tv, Download,
-    Columns3, GripVertical, Eye, EyeOff, ArrowLeft, ArrowRight, RotateCcw,
+    Columns3, GripVertical, Eye, EyeOff, ArrowLeft, ArrowRight, RotateCcw, Plus,
 } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { formatCurrency, cn } from '@/lib/utils';
@@ -40,6 +40,7 @@ import EntrantesM0Panel from './components/EntrantesM0Panel';
 import TarefasPanel from './components/TarefasPanel';
 import ModoTV from './components/ModoTV';
 import ImplModal from '@/Pages/Mlb/components/ImplModal';
+import NovaImplModal from '@/Pages/Mlb/components/NovaImplModal';
 
 // ─── Domínio (strings EXATAS — chaves de comparação no banco) ─────────────────────
 const ORDEM_FASE = ['Encaminhar Comercial', 'Aceite no Projeto', 'M0', 'M1', 'M2', 'M3', 'M4', 'Acompanhamento', 'Encerrado', 'Protocolo Churn', 'Desistência', 'Churn'];
@@ -625,6 +626,7 @@ export default function PolosPainel({
     erp_opcoes = [],
     integrador_opcoes = [],
     global_padroes = {},
+    podeCriarOnboarding = false,
 }) {
     const { asset_url, csrf_token } = usePage().props;
     const appUrl = asset_url ?? '';
@@ -699,6 +701,7 @@ export default function PolosPainel({
     const [cockpit, setCockpit]   = useState(null);
     const [finLoading, setFinLoading] = useState(false);
     const [cockpitAberto, setCockpitAberto] = useState(false); // recolhido por padrão
+    const [novaImpl, setNovaImpl] = useState(false); // modal "+ Novo Onboarding" (TKT-0047)
     const [sincronizando, setSincronizando] = useState(false);
     const [syncMsg, setSyncMsg] = useState(null);
     // Meta ÚNICA de faturamento (R$) — override local após editar (null = usa a do backend).
@@ -1291,6 +1294,14 @@ export default function PolosPainel({
                             {soEscopo ? ' em operação (M1–M4)' : ' (todas as fases)'}.
                         </p>
                     </div>
+                    <div className="flex flex-col items-end gap-1.5">
+                    {/* TKT-0047: o "+ Novo Onboarding" mora aqui desde que a aba Onboarding saiu do menu. */}
+                    {podeCriarOnboarding && (
+                        <button type="button" onClick={() => setNovaImpl(true)}
+                            className="inline-flex items-center gap-1.5 rounded-lg bg-ecf-yellow px-4 py-1.5 text-sm font-semibold text-[#252525] transition hover:brightness-110 whitespace-nowrap">
+                            <Plus size={15} /> Novo Onboarding
+                        </button>
+                    )}
                     {isAdmin && (
                         <div className="flex flex-col items-end gap-1.5">
                             <div className="flex items-center gap-2">
@@ -1315,7 +1326,10 @@ export default function PolosPainel({
                             {syncMsg && <span className="text-[11px] text-ecf-yellow/80">{syncMsg}</span>}
                         </div>
                     )}
+                    </div>
                 </div>
+
+                {novaImpl && <NovaImplModal onClose={() => setNovaImpl(false)} />}
 
                 {/* ── Cockpit financeiro (admin) — recolhido por padrão; oculto na tela cheia ── */}
                 {isAdmin && !telaCheia && (

@@ -127,8 +127,9 @@ const NAV_TREE = [
             // Painel Polos: aba unificada (operacional + financeiro admin-only) — quick 260630-edm.
             // Gate por permission (NÃO excludeRoles: bug conhecido esconde itens de admin com cargo de publicação).
             { label: 'Painel Polos',      routeName: 'mlb.polos-painel',        page: 'Polos/Painel',      icon: LayoutDashboard, permission: 'mlb.projetos' },
-            { label: 'Onboarding',        routeName: 'mlb.implementacao.index', page: 'Mlb/Implementacao', icon: ListChecks, permission: 'mlb.implementacao' },
-            { label: 'Empresas Polos',    routeName: 'mlb.polos-empresas',      page: 'Polos/EmpresasPorM', icon: Building2,  permission: 'mlb.projetos' },
+            // TKT-0047: "Onboarding" e "Empresas Polos" saíram do menu. As telas continuam no ar
+            // (/mlb/implementacao e /mlb/polos-empresas) para links antigos e para a ficha; o
+            // "+ Novo Onboarding" foi para o topo do Painel Polos.
             // PPA Polos (quick 260805-dzu): mesmo módulo do PPA de carteira, só com as
             // empresas POLOS. page 'Polos/Ppa' não colide com o item PPA (page 'Ppa'),
             // que casa por prefixo do nome do componente.

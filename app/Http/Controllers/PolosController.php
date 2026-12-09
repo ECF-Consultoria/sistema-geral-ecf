@@ -554,6 +554,8 @@ class PolosController extends Controller
 
         return Inertia::render('Polos/Painel', [
             'isAdmin'    => $user->isAdmin(),
+            // "+ Novo Onboarding" no topo (TKT-0047): mesma régua de quem cria pela tela de Onboarding.
+            'podeCriarOnboarding' => \App\Support\Acessos\AcessoImplementacaoPolos::permite($user),
             'empresas'   => $empresas,
             'arquivadas' => $arquivadas,
             'usuarios'   => User::where('active', true)->orderBy('name')->get(['id', 'name']),
