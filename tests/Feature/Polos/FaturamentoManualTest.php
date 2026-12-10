@@ -20,10 +20,12 @@ use Tests\TestCase;
 /**
  * Faturamento lançado à mão no Faturamento Polos (pedido de 22/10/2026).
  *
- * Três decisões do usuário que estes testes travam:
+ * Decisões do usuário que estes testes travam:
  *  - quem lança: SÓ o cargo Dev, a conta "Admin" e a Débora Lima — não qualquer admin;
- *  - a Adman prevalece: o manual só vale onde ela não tem dado no mês (snapshot ausente,
- *    ou coluna da métrica vigente NULL). R$ 0 da Adman é dado e não é sobrescrito;
+ *  - a Adman prevalece: o manual comum só vale onde ela não tem dado no mês (snapshot
+ *    ausente, ou coluna da métrica vigente NULL). R$ 0 da Adman é dado e não é sobrescrito;
+ *  - exceção de 10/12/2026 (TKT-0055): "Substituir Adman" vale por cima dela, só com o
+ *    motivo na observação, e guarda o valor da Adman ao lado;
  *  - qualquer mês até o corrente.
  *
  * @group polos
@@ -156,9 +158,100 @@ class FaturamentoManualTest extends TestCase
         $this->snapshot('202609', 5000.0, 4200.0);
 
         $this->lancar($this->debora(), ['valor' => 9999])
-            ->assertSessionHasErrors(['valor' => 'A Adman já tem o faturamento de Loja Medida em Setembro/2026 (R$ 4.200,00). O lançamento manual só vale para empresa sem dado da Adman.']);
+            ->assertSessionHasErrors(['valor' => 'A Adman já tem o faturamento de Loja Medida em Setembro/2026 (R$ 4.200,00). Para lançar por cima dela, use "Substituir Adman" e diga o motivo.']);
 
         $this->assertSame(0, PoloFaturamentoManual::count());
+    }
+
+    // ─── Substituir a Adman (decisão do Maycon, 10/12/2026, TKT-0055) ───────
+
+    public function test_substituir_a_adman_grava_com_o_motivo_e_vale_por_cima(): void
+    {
+        $this->empresa(['nome' => 'Loja Exemplo']);
+        $this->snapshot('202609', 5000.0, 4200.0);
+        $debora = $this->debora();
+
+        $this->lancar($debora, ['valor' => 6100, 'substituir_adman' => true, 'observacao' => 'ML conta Outros na meta deste mês'])
+            ->assertSessionHasNoErrors()
+            ->assertSessionHas('success', 'Faturamento de Loja Exemplo em Setembro/2026 lançado à mão no lugar da Adman: R$ 6.100,00.');
+
+        $l = PoloFaturamentoManual::sole();
+        $this->assertTrue($l->substitui_adman);
+        $this->assertSame('ML conta Outros na meta deste mês', $l->observacao);
+
+        $log = Activity::where('log_name', 'polos')->latest('id')->first();
+        $this->assertTrue($log->properties['substitui_adman']);
+        $this->assertEquals(4200, $log->properties['valor_adman']);
+        $this->assertStringContainsString('no lugar da Adman (R$ 4.200,00)', $log->description);
+
+        $v = $this->invoca('faturamentoVigenteDoMes', [['cust_id' => self::CUST]], '202609');
+        $this->assertSame(6100.0, $v['valores'][self::CUST]);
+        $this->assertTrue($v['manuais'][self::CUST]['aplicado']);
+        $this->assertTrue($v['manuais'][self::CUST]['substitui_adman']);
+        $this->assertSame(4200.0, $v['manuais'][self::CUST]['valor_adman']);
+    }
+
+    public function test_substituir_sem_motivo_e_recusado(): void
+    {
+        $this->empresa();
+        $this->snapshot('202609', 5000.0, 4200.0);
+
+        $this->lancar($this->debora(), ['valor' => 6100, 'substituir_adman' => true, 'observacao' => '   '])
+            ->assertSessionHasErrors(['observacao' => 'Diga por que este valor substitui o da Adman.']);
+
+        $this->assertSame(0, PoloFaturamentoManual::count());
+    }
+
+    public function test_zero_da_adman_pode_ser_substituido(): void
+    {
+        // O caso do ticket: venda em categoria que a Adman não põe na meta → R$ 0 da Adman.
+        $this->empresa();
+        $this->snapshot('202609', 1804.2, 0.0);
+
+        $this->lancar($this->debora(), ['valor' => 1804.2, 'substituir_adman' => true, 'observacao' => 'venda em Mais Categorias > Outros'])
+            ->assertSessionHasNoErrors();
+
+        $v = $this->invoca('faturamentoVigenteDoMes', [['cust_id' => self::CUST]], '202609');
+        $this->assertSame(1804.2, $v['valores'][self::CUST]);
+        $this->assertSame(0.0, $v['manuais'][self::CUST]['valor_adman']);
+    }
+
+    public function test_sem_dado_da_adman_o_pedido_de_substituir_grava_como_manual_comum(): void
+    {
+        $this->empresa();
+
+        $this->lancar($this->debora(), ['valor' => 300, 'substituir_adman' => true])->assertSessionHasNoErrors();
+
+        $this->assertFalse(PoloFaturamentoManual::sole()->substitui_adman);
+    }
+
+    public function test_admin_comum_nao_substitui(): void
+    {
+        $this->empresa();
+        $this->snapshot('202609', 5000.0, 4200.0);
+
+        $this->lancar($this->adminComum(), ['valor' => 1, 'substituir_adman' => true, 'observacao' => 'x'])->assertForbidden();
+
+        $this->assertSame(0, PoloFaturamentoManual::count());
+    }
+
+    public function test_substituicao_conta_na_meta_e_na_fonte(): void
+    {
+        $this->snapshot('202609', 900.0, 800.0);
+        PoloFaturamentoManual::create([
+            'cust_id' => self::CUST, 'mes' => '202609', 'valor' => 1500.0,
+            'substitui_adman' => true, 'observacao' => 'motivo', 'lancado_por_nome' => 'Débora Lima',
+        ]);
+
+        $ativos = [['id' => 1, 'cust_id' => self::CUST, 'nome' => 'Troca', 'polo' => 'Arapongas', 'fase' => 'M2', 'problema' => false]];
+
+        [$fat, , $manuais] = $this->invoca('faturamentoDoMes', '202609', false, $ativos, []);
+        $polos = $this->invoca('agregarPorPolo', $ativos, [], ['M2' => 1000.0], $fat, [], $manuais);
+
+        $e = $polos[0]['empresas'][0];
+        $this->assertSame(1500.0, $e['faturamento']);
+        $this->assertSame('manual', $e['faturamento_fonte']);
+        $this->assertSame('Sim', $e['status'], 'R$ 800 da Adman não bateria a meta de R$ 1.000');
     }
 
     public function test_dados_invalidos_nao_gravam(): void
@@ -338,6 +431,10 @@ class FaturamentoManualTest extends TestCase
         $manual = ['faturamento_fonte' => 'manual', 'faturamento_manual' => ['por' => 'Débora Lima', 'em' => '22/10/2026 14:30']];
 
         $this->assertSame('Manual (Débora Lima, 22/10/2026 14:30)', $this->invoca('fonteFaturamentoParaCelula', $manual));
+        $troca = ['faturamento_fonte' => 'manual', 'faturamento_manual' => [
+            'por' => 'Débora Lima', 'em' => '10/12/2026 11:30', 'substitui_adman' => true, 'valor_adman' => 0.0,
+        ]];
+        $this->assertSame('Manual no lugar da Adman de R$ 0,00 (Débora Lima, 10/12/2026 11:30)', $this->invoca('fonteFaturamentoParaCelula', $troca));
         $this->assertSame('Adman', $this->invoca('fonteFaturamentoParaCelula', ['faturamento_fonte' => 'adman']));
         $this->assertSame('Sem dado da Adman', $this->invoca('fonteFaturamentoParaCelula', ['faturamento_fonte' => 'sem_dado']));
     }

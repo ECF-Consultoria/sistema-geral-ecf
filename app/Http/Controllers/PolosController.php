@@ -1918,15 +1918,19 @@ class PolosController extends Controller
         );
     }
 
-    /** "Adman", "Manual (Fulano, 22/10/2026 14:30)" ou "Sem dado da Adman" — coluna da planilha. */
+    /**
+     * "Adman", "Manual (Fulano, 22/10/2026 14:30)", "Manual no lugar da Adman de R$ 0,00
+     * (Fulano, 10/12/2026 11:30)" ou "Sem dado da Adman" — coluna da planilha.
+     */
     private function fonteFaturamentoParaCelula(array $e): string
     {
+        $m = $e['faturamento_manual'] ?? [];
+
         return match ($e['faturamento_fonte'] ?? null) {
             'adman'  => 'Adman',
-            'manual' => 'Manual (' . implode(', ', array_filter([
-                $e['faturamento_manual']['por'] ?? null,
-                $e['faturamento_manual']['em'] ?? null,
-            ])) . ')',
+            'manual' => 'Manual'
+                . (($m['substitui_adman'] ?? false) ? ' no lugar da Adman de ' . $this->brl((float) ($m['valor_adman'] ?? 0)) : '')
+                . ' (' . implode(', ', array_filter([$m['por'] ?? null, $m['em'] ?? null])) . ')',
             default  => 'Sem dado da Adman',
         };
     }
@@ -2160,8 +2164,9 @@ class PolosController extends Controller
     /**
      * Lança (ou corrige) o faturamento de UMA empresa dos Polos num mês, à mão.
      *
-     * Só para empresa sem dado da Adman no mês (a Adman prevalece — ver
-     * faturamentoVigenteDoMes): com dado da Adman, recusa e diz o valor que ela tem.
+     * Empresa sem dado da Adman no mês: lança direto. Com dado da Adman, só vale POR CIMA
+     * dela quando vem `substituir_adman` e uma observação dizendo o motivo (decisão do
+     * Maycon, 10/12/2026, TKT-0055); sem isso, recusa e diz o valor que a Adman tem.
      * Qualquer mês até o corrente. Histórico de valores no activity_log (log `polos`).
      */
     public function faturamentoManualSalvar(Request $request): \Illuminate\Http\RedirectResponse
@@ -2180,6 +2185,7 @@ class PolosController extends Controller
             'mes'        => ['required', 'string', 'regex:/^[0-9]{4}(0[1-9]|1[0-2])$/'],
             'valor'      => ['required', 'numeric', 'min:0', 'max:999999999.99'],
             'observacao' => ['nullable', 'string', 'max:500'],
+            'substituir_adman' => ['nullable', 'boolean'],
         ], [
             'mes.regex'      => 'Mês inválido.',
             'valor.required' => 'Informe o valor.',
@@ -2204,20 +2210,28 @@ class PolosController extends Controller
             return back()->withErrors(['cust_id' => 'Esta empresa não está no projeto Polos.']);
         }
 
-        // A Adman prevalece: com dado dela no mês, o manual não valeria — recusa em vez de
-        // gravar um número que ninguém veria.
-        $adman = $this->faturamentoAdmanDoMes([['cust_id' => $cust]], $mes);
-        if (array_key_exists($cust, $adman)) {
+        // Com dado da Adman no mês, o manual só vale se for lançado de propósito no lugar
+        // dela (`substituir_adman`) — senão ninguém veria o número: recusa e diz o dela.
+        $adman      = $this->faturamentoAdmanDoMes([['cust_id' => $cust]], $mes);
+        $temAdman   = array_key_exists($cust, $adman);
+        $valorAdman = $temAdman ? (float) $adman[$cust] : null;
+        $substitui  = $temAdman && $request->boolean('substituir_adman');
+
+        if ($temAdman && ! $substitui) {
             return back()->withErrors(['valor' => sprintf(
-                'A Adman já tem o faturamento de %s em %s (%s). O lançamento manual só vale para empresa sem dado da Adman.',
+                'A Adman já tem o faturamento de %s em %s (%s). Para lançar por cima dela, use "Substituir Adman" e diga o motivo.',
                 $empresa->nome,
                 $this->mesLabel($mes),
-                $this->brl($adman[$cust]),
+                $this->brl($valorAdman),
             )]);
         }
 
         $valor      = round((float) $dados['valor'], 2);
         $observacao = trim((string) ($dados['observacao'] ?? '')) ?: null;
+
+        if ($substitui && $observacao === null) {
+            return back()->withErrors(['observacao' => 'Diga por que este valor substitui o da Adman.']);
+        }
 
         $registro = PoloFaturamentoManual::firstOrNew(['cust_id' => $cust, 'mes' => $mes]);
         $antes    = $registro->exists ? (float) $registro->valor : null;
@@ -2225,6 +2239,7 @@ class PolosController extends Controller
         $registro->fill([
             'valor'            => $valor,
             'observacao'       => $observacao,
+            'substitui_adman'  => $substitui,
             'user_id'          => $user->id,
             'lancado_por_nome' => $user->name,
         ]);
@@ -2242,21 +2257,25 @@ class PolosController extends Controller
                     'antes'      => $antes,
                     'depois'     => $valor,
                     'observacao' => $observacao,
+                    'substitui_adman' => $substitui,
+                    'valor_adman'     => $valorAdman,
                 ])
                 ->log(sprintf(
-                    '[Polos] Faturamento manual de %s (cust %s) em %s: %s%s',
+                    '[Polos] Faturamento manual de %s (cust %s) em %s: %s%s%s',
                     $empresa->nome,
                     $cust,
                     $mes,
                     $antes === null ? '' : $this->brl($antes) . ' → ',
                     $this->brl($valor),
+                    $substitui ? ' no lugar da Adman (' . $this->brl($valorAdman) . ')' : '',
                 ));
         }
 
         return back()->with('success', sprintf(
-            'Faturamento de %s em %s lançado à mão: %s.',
+            'Faturamento de %s em %s lançado à mão%s: %s.',
             $empresa->nome,
             $this->mesLabel($mes),
+            $substitui ? ' no lugar da Adman' : '',
             $this->brl($valor),
         ));
     }
@@ -2884,22 +2903,29 @@ class PolosController extends Controller
      * `polos_faturamento_manual` direto em outro lugar, ou o mesmo número sai diferente
      * em duas telas.
      *
-     * Regra (decisão do usuário): **a Adman prevalece**. "Não tem dado" é ausência no mapa
-     * de faturamentoAdmanDoMes() — sem snapshot no mês, ou snapshot com a coluna da métrica
-     * vigente NULL. Snapshot com R$ 0 é dado (a loja não vendeu) e não é sobrescrito. Se a
-     * Adman voltar a responder, o lançamento fica registrado com `aplicado = false` e a tela
-     * avisa que ele deixou de valer.
+     * Regra (decisão do usuário, 22/10/2026): **a Adman prevalece**. "Não tem dado" é
+     * ausência no mapa de faturamentoAdmanDoMes() — sem snapshot no mês, ou snapshot com a
+     * coluna da métrica vigente NULL. Snapshot com R$ 0 é dado (a loja não vendeu) e não é
+     * sobrescrito. Se a Adman voltar a responder, o lançamento fica registrado com
+     * `aplicado = false` e a tela avisa que ele deixou de valer.
+     *
+     * Exceção (decisão do Maycon, 10/12/2026, TKT-0055): lançamento com `substitui_adman`
+     * vale POR CIMA da Adman — foi feito de propósito, com o motivo na observação. O valor
+     * da Adman segue em `valor_adman` para a tela mostrar os dois lado a lado.
      *
      * @param  array<array<string,mixed>>  $ativos
-     * @return array{valores: array<string,float>, manuais: array<string, array{id:int, valor:float, aplicado:bool, observacao:?string, por:string, em:?string}>}
+     * @return array{valores: array<string,float>, manuais: array<string, array{id:int, valor:float, aplicado:bool, substitui_adman:bool, valor_adman:?float, observacao:?string, por:string, em:?string}>}
      */
     private function faturamentoVigenteDoMes(array $ativos, string $mesSel): array
     {
-        $valores = $this->faturamentoAdmanDoMes($ativos, $mesSel);
+        $adman   = $this->faturamentoAdmanDoMes($ativos, $mesSel);
+        $valores = $adman;
         $manuais = [];
 
         foreach ($this->lancamentosManuaisDoMes($ativos, $mesSel) as $cust => $l) {
-            $aplicado = ! array_key_exists($cust, $valores);
+            $temAdman  = array_key_exists($cust, $adman);
+            $substitui = $temAdman && (bool) $l->substitui_adman;
+            $aplicado  = ! $temAdman || $substitui;
             if ($aplicado) {
                 $valores[$cust] = (float) $l->valor;
             }
@@ -2908,6 +2934,8 @@ class PolosController extends Controller
                 'id'         => $l->id,
                 'valor'      => (float) $l->valor,
                 'aplicado'   => $aplicado,
+                'substitui_adman' => $substitui,
+                'valor_adman'     => $temAdman ? (float) $adman[$cust] : null,
                 'observacao' => $l->observacao,
                 'por'        => $l->lancadoPorNome(),
                 'em'         => $l->updated_at?->format('d/m/Y H:i'),

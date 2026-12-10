@@ -8,11 +8,11 @@ import { formatCurrency, cn } from '@/lib/utils';
  *
  * O servidor manda em cada empresa:
  *   faturamento_fonte  → 'adman' | 'manual' | 'sem_dado'
- *   faturamento_manual → { id, valor, aplicado, observacao, por, em } | null
+ *   faturamento_manual → { id, valor, aplicado, substitui_adman, valor_adman, observacao, por, em } | null
  *
- * A regra é do servidor (PolosController::faturamentoVigenteDoMes): o manual só vale onde a
- * Adman não tem dado no mês. Por isso o lápis só aparece em empresa "sem dado" ou que já tem
- * lançamento — com dado da Adman o servidor recusaria.
+ * A regra é do servidor (PolosController::faturamentoVigenteDoMes): o manual vale onde a
+ * Adman não tem dado no mês ou, desde 10/12/2026 (TKT-0055), quando é lançado de propósito
+ * no lugar dela ("Substituir Adman"), com o motivo obrigatório e o valor dela ao lado.
  */
 
 /**
@@ -40,8 +40,10 @@ export function SeloFonteFaturamento({ empresa, className }) {
     if (fonte === 'manual' && m) {
         const titulo = [
             `Lançado à mão por ${m.por}${m.em ? ` em ${m.em}` : ''}`,
-            m.observacao ? `Origem: ${m.observacao}` : null,
-            'A Adman não tem dado desta empresa neste mês.',
+            m.observacao ? `${m.substitui_adman ? 'Motivo' : 'Origem'}: ${m.observacao}` : null,
+            m.substitui_adman
+                ? `Vale no lugar da Adman, que tem ${formatCurrency(m.valor_adman ?? 0)} neste mês.`
+                : 'A Adman não tem dado desta empresa neste mês.',
         ].filter(Boolean).join('\n');
         return <span title={titulo} className={cn(base, 'bg-amber-500/15 text-amber-300', className)}><Pencil size={9} /> manual</span>;
     }
@@ -65,14 +67,19 @@ export function SeloFonteFaturamento({ empresa, className }) {
 
 /**
  * Lápis + formulário inline para lançar, corrigir ou remover o faturamento manual de UMA
- * empresa no mês exibido. Some para quem não pode lançar (`podeLancar` vem do servidor) e
- * para empresa com dado da Adman sem lançamento.
+ * empresa no mês exibido. Some para quem não pode lançar (`podeLancar` vem do servidor).
+ *
+ * Empresa com dado da Adman no mês ganha "Substituir Adman": o mesmo formulário, com o
+ * valor da Adman à vista e o motivo obrigatório (o servidor recusa sem ele).
  *
  * Os cliques não sobem: a linha da tabela e o card do drawer abrem o semanal no clique.
  */
 export function LancarFaturamentoManual({ empresa, mes, mesLabel, podeLancar, className }) {
     const m     = empresa?.faturamento_manual ?? null;
     const fonte = empresa?.faturamento_fonte;
+    // A Adman tem dado no mês: ou o número da linha é dela, ou o manual já está no lugar dela.
+    const substituir = fonte === 'adman' || !!m?.substitui_adman;
+    const valorAdman = m?.valor_adman ?? (fonte === 'adman' ? empresa?.faturamento : null);
 
     const [aberto, setAberto]         = useState(false);
     const [valor, setValor]           = useState('');
@@ -82,7 +89,7 @@ export function LancarFaturamentoManual({ empresa, mes, mesLabel, podeLancar, cl
     const [confirmando, setConfirmando] = useState(false);
 
     if (!podeLancar || !mes || !empresa?.cust_id) return null;
-    if (fonte !== 'sem_dado' && !m) return null; // a Adman tem dado: nada a lançar
+    if (!m && fonte !== 'sem_dado' && fonte !== 'adman') return null; // sem fonte conhecida: nada a lançar
 
     const conter = (ev) => ev.stopPropagation();
 
@@ -107,12 +114,22 @@ export function LancarFaturamentoManual({ empresa, mes, mesLabel, podeLancar, cl
         const n = lerValorBR(valor);
         if (Number.isNaN(n)) { setErro('Valor inválido — ex.: 12.500,00'); return; }
         if (n < 0) { setErro('O valor não pode ser negativo.'); return; }
+        if (substituir && !obs.trim()) { setErro('Diga por que este valor substitui o da Adman.'); return; }
         setSalvando(true);
         setErro(null);
         router.post(route('polos.faturamento-manual.salvar'), {
             cust_id: empresa.cust_id, mes, valor: n, observacao: obs.trim() || null,
+            substituir_adman: substituir,
         }, { ...comum, onSuccess: fechar });
     };
+
+    const botaoSubstituir = (
+        <button type="button" onClick={abrir}
+                title={`Lançar à mão no lugar da Adman${valorAdman != null ? ` (${formatCurrency(valorAdman)})` : ''}, com o motivo`}
+                className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold text-ecf-yellow/60 transition hover:bg-ecf-yellow/10 hover:text-ecf-yellow">
+            <Pencil size={11} /> Substituir Adman
+        </button>
+    );
 
     const remover = () => {
         if (!m) return;
@@ -121,10 +138,11 @@ export function LancarFaturamentoManual({ empresa, mes, mesLabel, podeLancar, cl
         router.delete(route('polos.faturamento-manual.remover', m.id), { ...comum, onSuccess: fechar });
     };
 
-    // Lançamento que a Adman superou: só dá para remover (editar não teria efeito).
+    // Lançamento que a Adman superou: substituir a Adman de propósito ou remover.
     if (m && !m.aplicado && !aberto) {
         return (
-            <span onClick={conter} className={cn('inline-flex', className)}>
+            <span onClick={conter} className={cn('inline-flex items-center gap-1', className)}>
+                {botaoSubstituir}
                 <button type="button" onClick={remover} disabled={salvando}
                         title="A Adman passou a ter dado deste mês — remover o lançamento manual que não vale mais"
                         className={cn('inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[10px] font-semibold transition disabled:opacity-50',
@@ -133,6 +151,11 @@ export function LancarFaturamentoManual({ empresa, mes, mesLabel, podeLancar, cl
                 </button>
             </span>
         );
+    }
+
+    // A Adman tem dado e ainda não há lançamento: só o caminho de substituir.
+    if (!m && fonte === 'adman' && !aberto) {
+        return <span onClick={conter} className={cn('inline-flex', className)}>{botaoSubstituir}</span>;
     }
 
     if (!aberto) {
@@ -150,8 +173,13 @@ export function LancarFaturamentoManual({ empresa, mes, mesLabel, podeLancar, cl
     return (
         <div onClick={conter} className={cn('w-60 rounded-lg border border-ecf-yellow/25 bg-ecf-card p-2 text-left shadow-lg', className)}>
             <p className="mb-1.5 text-[10px] uppercase tracking-wider text-white/40">
-                Faturamento manual{mesLabel ? <span className="normal-case tracking-normal text-white/30"> · {mesLabel}</span> : null}
+                {substituir ? 'Substituir a Adman' : 'Faturamento manual'}{mesLabel ? <span className="normal-case tracking-normal text-white/30"> · {mesLabel}</span> : null}
             </p>
+            {substituir && valorAdman != null && (
+                <p className="mb-1.5 text-[11px] text-white/55">
+                    Adman: <span className="font-semibold tabular-nums text-white/80">{formatCurrency(valorAdman)}</span>
+                </p>
+            )}
             <div className="flex items-center gap-1">
                 <div className="relative flex-1">
                     <span className="pointer-events-none absolute left-2 top-1/2 -translate-y-1/2 text-[11px] text-white/35">R$</span>
@@ -166,7 +194,7 @@ export function LancarFaturamentoManual({ empresa, mes, mesLabel, podeLancar, cl
                         className="rounded-md bg-white/[0.05] p-1.5 text-white/50 transition hover:text-white/80 disabled:opacity-50"><X size={13} /></button>
             </div>
             <input value={obs} onChange={(ev) => setObs(ev.target.value)} maxLength={500} disabled={salvando}
-                   placeholder="De onde veio o número? (opcional)"
+                   placeholder={substituir ? 'Por que substituir a Adman? (obrigatório)' : 'De onde veio o número? (opcional)'}
                    onKeyDown={(ev) => { if (ev.key === 'Enter') salvar(); if (ev.key === 'Escape') fechar(); }}
                    className="mt-1.5 w-full rounded-md border border-white/[0.08] bg-black/20 px-2 py-1 text-[11px] text-white/85 outline-none placeholder:text-white/25 focus:border-ecf-yellow/40" />
             {erro && <p className="mt-1.5 text-[11px] leading-snug text-red-300">{erro}</p>}
@@ -178,7 +206,9 @@ export function LancarFaturamentoManual({ empresa, mes, mesLabel, podeLancar, cl
                 </button>
             )}
             <p className="mt-1.5 text-[10px] leading-snug text-white/30">
-                Só vale enquanto a Adman não tiver dado desta empresa no mês.
+                {substituir
+                    ? 'Vale no lugar da Adman neste mês: entra na meta e nos totais.'
+                    : 'Só vale enquanto a Adman não tiver dado desta empresa no mês.'}
             </p>
         </div>
     );
