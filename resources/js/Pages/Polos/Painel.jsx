@@ -60,10 +60,16 @@ const FASES_ESCOPO = ['M1', 'M2', 'M3', 'M4'];
 
 // Lente "Onboarding" (pedido do Maycon, 10/12/2026). O "+ Novo Onboarding" cria a empresa em
 // M0, e o escopo padrão "Só M1–M4" a escondia logo depois de criada. Esta lente lista SÓ as
-// fichas que nasceram desse botão (`onb_origem`), de qualquer fase, a mais nova primeiro, com
-// filtros próprios: o escopo M1–M4 e os funis da Geral não valem aqui.
+// fichas que nasceram desse botão (`onb_origem`), a mais nova primeiro, com filtros próprios:
+// o escopo M1–M4 e os funis da Geral não valem aqui.
+// O mesmo botão (na antiga tela Onboarding) criou quase todas as empresas Polos desde maio,
+// então a lente abre só com as que ainda estão ANTES de M1 (FASES_ANTES_M1 ou sem fase); o
+// botão "Todas as fases" da lente mostra as demais. Com o "Só M1–M4" das outras lentes, toda
+// empresa criada pelo botão e ainda ativa aparece em algum lugar sem mexer em filtro.
 const LENTE_ONBOARDING = 'onboarding';
 const ORIGEM_NOVO_ONBOARDING = 'novo_onboarding';
+const FASES_ANTES_M1 = ['Encaminhar Comercial', 'Aceite no Projeto', 'M0'];
+const antesDeM1 = (e) => !e.fase || FASES_ANTES_M1.includes(e.fase);
 const SEM_RESP = '__sem__';
 const SEM_ESTAGIO = '__sem__';
 
@@ -661,6 +667,14 @@ export default function PolosPainel({
     useEffect(() => {
         try { window.sessionStorage.setItem('polos-painel-escopo', soEscopo ? 'escopo' : 'todas'); } catch (_) { /* quota/priv */ }
     }, [soEscopo]);
+    // Escopo da lente Onboarding: "Antes de M1" ligado por padrão, guardado do mesmo jeito.
+    // Independente do "Só M1–M4": um não mexe no outro. Ver FASES_ANTES_M1.
+    const [onbSoAntesM1, setOnbSoAntesM1] = useState(() => {
+        try { return window.sessionStorage.getItem('polos-painel-onb-escopo') !== 'todas'; } catch (_) { return true; }
+    });
+    useEffect(() => {
+        try { window.sessionStorage.setItem('polos-painel-onb-escopo', onbSoAntesM1 ? 'antes-m1' : 'todas'); } catch (_) { /* quota/priv */ }
+    }, [onbSoAntesM1]);
     // Sub-visão da lente Metas: "Entrantes (M0)" (espelha o PDF) | "Visão geral" (MetasPanel)
     // | "Tarefas do time" (cartões com meta editável da tela Tarefas do Modo TV — TKT-0017).
     const [metaView, setMetaView] = useState('entrantes');
@@ -870,14 +884,20 @@ export default function PolosPainel({
     );
     const nForaDoEscopo = empresas.length - empresasEscopo.length;
 
-    // Lente Onboarding: só as criadas pelo "+ Novo Onboarding", de QUALQUER fase (o escopo
-    // M1–M4 não vale aqui), da ficha mais nova para a mais antiga — impl_id cresce com a criação.
-    const empresasOnboarding = useMemo(
+    // Lente Onboarding: só as criadas pelo "+ Novo Onboarding" (o escopo M1–M4 não vale aqui),
+    // da ficha mais nova para a mais antiga — impl_id cresce com a criação. Por padrão, só as
+    // que ainda estão antes de M1; o botão "Todas as fases" da lente devolve as demais.
+    const empresasOnboardingTodas = useMemo(
         () => empresas
             .filter((e) => e.onb_origem === ORIGEM_NOVO_ONBOARDING)
             .sort((a, b) => (b.impl_id ?? 0) - (a.impl_id ?? 0)),
         [empresas],
     );
+    const empresasOnboarding = useMemo(
+        () => (onbSoAntesM1 ? empresasOnboardingTodas.filter(antesDeM1) : empresasOnboardingTodas),
+        [empresasOnboardingTodas, onbSoAntesM1],
+    );
+    const nForaDoOnboarding = empresasOnboardingTodas.length - empresasOnboarding.length;
     const naLenteOnboarding = lente === LENTE_ONBOARDING;
     const baseDaLente = naLenteOnboarding ? empresasOnboarding : empresasEscopo;
 
@@ -1332,7 +1352,7 @@ export default function PolosPainel({
                         <p className="text-white/40 text-sm mt-0.5">
                             Filtre, edite inline e siga — sem abrir ficha.{' '}
                             {naLenteOnboarding
-                                ? `${empresasOnboarding.length} empresas criadas pelo Novo Onboarding (todas as fases).`
+                                ? `${empresasOnboarding.length} empresas criadas pelo Novo Onboarding${onbSoAntesM1 ? ' que ainda não entraram em M1' : ' (todas as fases)'}.`
                                 : `${empresasEscopo.length} empresas Polos${soEscopo ? ' em operação (M1–M4)' : ' (todas as fases)'}.`}
                         </p>
                     </div>
@@ -1512,17 +1532,24 @@ export default function PolosPainel({
                         <input type="text" value={busca} onChange={(ev) => setBusca(ev.target.value)} placeholder="Buscar empresa, cust_id ou e-mail…"
                             className="w-64 rounded-lg border border-white/[0.08] bg-white/[0.03] pl-8 pr-3 py-1.5 text-[12px] text-white/90 outline-none focus:border-ecf-yellow/40" />
                     </div>
-                    {/* Na lente Onboarding o escopo M1–M4 não vale: a empresa nova nasce em M0. O
-                        botão some e o escopo das outras lentes continua como estava. */}
+                    {/* Na lente Onboarding o escopo M1–M4 não vale: a empresa nova nasce em M0. No
+                        lugar dele, o escopo da lente ("Antes de M1"); o das outras lentes continua
+                        como estava. */}
                     {naLenteOnboarding ? (
-                        <span title="A lente Onboarding mostra as empresas criadas pelo botão Novo Onboarding em qualquer fase. O filtro Só M1–M4 das outras lentes continua ligado."
-                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 py-1.5 text-[12px] font-semibold text-white/50 shrink-0">
-                            <Filter size={12} /> Todas as fases
-                        </span>
+                    <button type="button" onClick={() => setOnbSoAntesM1((v) => !v)}
+                        title={onbSoAntesM1
+                            ? `Mostrando as criadas pelo Novo Onboarding que ainda não entraram em M1 (Encaminhar Comercial, Aceite no Projeto, M0 ou sem fase). ${nForaDoOnboarding} já passaram de M0 e estão ocultas aqui — clique para incluir. As de M1 a M4 também aparecem nas outras lentes.`
+                            : 'Mostrando todas as empresas criadas pelo Novo Onboarding, em qualquer fase — clique para voltar às que ainda não entraram em M1.'}
+                        className={cn('inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold transition shrink-0',
+                            onbSoAntesM1 ? 'border-ecf-yellow/30 bg-ecf-yellow/[0.08] text-ecf-yellow hover:bg-ecf-yellow/15'
+                                         : 'border-white/[0.1] bg-white/[0.03] text-white/50 hover:text-white/80')}>
+                        <Filter size={12} /> {onbSoAntesM1 ? 'Antes de M1' : 'Todas as fases'}
+                        {onbSoAntesM1 && nForaDoOnboarding > 0 && <span className="text-white/40 tabular-nums">(+{nForaDoOnboarding})</span>}
+                    </button>
                     ) : (
                     <button type="button" onClick={() => setSoEscopo((v) => !v)}
                         title={soEscopo
-                            ? `Mostrando só M1–M4. ${nForaDoEscopo} empresa(s) fora do escopo (Churn, Desistência, Protocolo Churn, Encerrado, Acompanhamento, Aceite no Projeto, M0, Fechamento, sem fase) estão ocultas — clique para incluir. As criadas pelo Novo Onboarding ficam na lente Onboarding.`
+                            ? `Mostrando só M1–M4. ${nForaDoEscopo} empresa(s) fora do escopo (Churn, Desistência, Protocolo Churn, Encerrado, Acompanhamento, Aceite no Projeto, M0, Fechamento, sem fase) estão ocultas — clique para incluir. As criadas pelo Novo Onboarding que ainda não entraram em M1 ficam na lente Onboarding.`
                             : 'Mostrando todas as fases, inclusive Churn/Encerrado — clique para voltar ao escopo M1–M4.'}
                         className={cn('inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold transition shrink-0',
                             soEscopo ? 'border-ecf-yellow/30 bg-ecf-yellow/[0.08] text-ecf-yellow hover:bg-ecf-yellow/15'
@@ -1665,7 +1692,9 @@ export default function PolosPainel({
                             {filtradas.length === 0 && (
                                 <tr><td colSpan={13} className="px-4 py-12 text-center text-sm text-white/20">
                                     {baseDaLente.length === 0 ? (naLenteOnboarding
-                                        ? 'Nenhuma empresa criada pelo Novo Onboarding ainda.'
+                                        ? (empresasOnboardingTodas.length === 0
+                                            ? 'Nenhuma empresa criada pelo Novo Onboarding ainda.'
+                                            : 'Nenhuma empresa criada pelo Novo Onboarding antes de M1. Use "Todas as fases" para ver as demais.')
                                         : (empresas.length === 0 ? 'Nenhuma empresa Polos cadastrada.' : 'Nenhuma empresa em M1–M4. Use "Todas as fases" para ver as demais.')) : (
                                         <div className="inline-flex flex-col items-center gap-2">
                                             <span>Nenhuma empresa neste filtro.</span>

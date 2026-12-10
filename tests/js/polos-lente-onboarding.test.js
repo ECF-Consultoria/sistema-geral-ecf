@@ -5,8 +5,9 @@ import { lerSemComentarios } from './_fonte.js';
 // ═══════════════════════════════════════════════════════════════════════
 // Lente "Onboarding" do Painel Polos (pedido do Maycon, 10/12/2026).
 // O "+ Novo Onboarding" cria a empresa em M0 e o escopo padrão "Só M1–M4"
-// a escondia logo depois de criada. A lente mostra só as criadas pelo botão,
-// de qualquer fase, com filtros próprios, e abre sozinha depois de criar.
+// a escondia logo depois de criada. A lente mostra só as criadas pelo botão
+// (por padrão as que ainda não entraram em M1), com filtros próprios, e abre
+// sozinha depois de criar.
 // ═══════════════════════════════════════════════════════════════════════
 
 const painel = lerSemComentarios('resources/js/Pages/Polos/Painel.jsx');
@@ -21,11 +22,28 @@ describe('lente Onboarding no Painel Polos', () => {
     });
 
     test('lista só as criadas pelo botão, sem o escopo M1–M4, a mais nova primeiro', () => {
-        const bloco = painel.match(/const empresasOnboarding = useMemo\([\s\S]*?\[empresas\],\s*\);/)?.[0] ?? '';
+        const bloco = painel.match(/const empresasOnboardingTodas = useMemo\([\s\S]*?\[empresas\],\s*\);/)?.[0] ?? '';
         assert.match(bloco, /e\.onb_origem === ORIGEM_NOVO_ONBOARDING/);
         assert.match(bloco, /\(b\.impl_id \?\? 0\) - \(a\.impl_id \?\? 0\)/);
         assert.doesNotMatch(bloco, /FASES_ESCOPO|soEscopo/);
         assert.match(painel, /const ORIGEM_NOVO_ONBOARDING = 'novo_onboarding';/);
+    });
+
+    test('abre só com as que ainda não entraram em M1; "Todas as fases" devolve as demais', () => {
+        // O mesmo botão criou quase todas as empresas Polos desde maio: sem esse recorte a
+        // lente teria ~250 linhas, quase todas de M3/M4 e Churn.
+        const fases = painel.match(/const FASES_ANTES_M1 = (\[[^\]]*\]);/)?.[1];
+        assert.deepEqual(JSON.parse(fases.replace(/'/g, '"')), ['Encaminhar Comercial', 'Aceite no Projeto', 'M0']);
+        const antesDeM1 = (e) => !e.fase || JSON.parse(fases.replace(/'/g, '"')).includes(e.fase);
+        assert.match(painel, /const antesDeM1 = \(e\) => !e\.fase \|\| FASES_ANTES_M1\.includes\(e\.fase\);/);
+        assert.deepEqual(
+            [{ fase: 'M0' }, { fase: null }, { fase: 'Aceite no Projeto' }, { fase: 'M1' }, { fase: 'M4' }, { fase: 'Churn' }].map(antesDeM1),
+            [true, true, true, false, false, false],
+        );
+        assert.match(painel, /onbSoAntesM1 \? empresasOnboardingTodas\.filter\(antesDeM1\) : empresasOnboardingTodas/);
+        // Ligado por padrão e guardado na aba, separado do "Só M1–M4".
+        assert.match(painel, /sessionStorage\.getItem\('polos-painel-onb-escopo'\) !== 'todas'/);
+        assert.match(painel, /\{onbSoAntesM1 \? 'Antes de M1' : 'Todas as fases'\}/);
     });
 
     test('tem filtros próprios: os funis da Geral não escondem a empresa nova', () => {
@@ -35,8 +53,8 @@ describe('lente Onboarding no Painel Polos', () => {
         assert.match(painel, /if \(alvoLente && !naLenteOnboarding\) setLente\(alvoLente\);/);
     });
 
-    test('o botão Só M1–M4 sai da lente Onboarding e a contagem usa a base dela', () => {
-        assert.match(painel, /\{naLenteOnboarding \? \(/);
+    test('na lente Onboarding o botão Só M1–M4 dá lugar ao "Antes de M1" e a contagem usa a base dela', () => {
+        assert.match(painel, /\{naLenteOnboarding \? \(\s*<button type="button" onClick=\{\(\) => setOnbSoAntesM1\(\(v\) => !v\)\}/);
         assert.match(painel, /\{filtradas\.length\}\/\{baseDaLente\.length\}/);
     });
 
