@@ -13,6 +13,8 @@ class MlbImplementacao extends Model
     protected $fillable = [
         // ── Campos originais ──
         'empresa_id', 'token', 'dados', 'ultimo_acesso',
+        // De onde veio a ficha (ver ORIGEM_NOVO_ONBOARDING).
+        'origem',
 
         // ── Campos do Onboarding (Wave 1 — ONB-03) ──
         'nome_contato',
@@ -924,6 +926,13 @@ class MlbImplementacao extends Model
 
         return $lista;
     }
+
+    /**
+     * `origem` da ficha criada pelo botão "+ Novo Onboarding" (Painel Polos e tela de
+     * Onboarding). É o que a lente "Onboarding" do Painel lista; NULL = outro caminho.
+     * Ver App\Services\Polos\OrigemOnboardingPolos.
+     */
+    public const ORIGEM_NOVO_ONBOARDING = 'novo_onboarding';
 
     /** Valores da coluna "Integração anúncios ME1" do Painel Polos (TKT-0053). */
     public const ONB_INTEGRACAO_ME1_OPCOES = [

@@ -57,6 +57,13 @@ const FASES_TERMINAIS = ['Acompanhamento', 'Encerrado', 'Protocolo Churn', 'Desi
 // "Sem informações" devolvia empresa que saiu do projeto há meses. É um recorte de TELA
 // (o toggle abaixo devolve a lista inteira); não altera nada em banco, meta ou faturamento.
 const FASES_ESCOPO = ['M1', 'M2', 'M3', 'M4'];
+
+// Lente "Onboarding" (pedido do Maycon, 10/12/2026). O "+ Novo Onboarding" cria a empresa em
+// M0, e o escopo padrão "Só M1–M4" a escondia logo depois de criada. Esta lente lista SÓ as
+// fichas que nasceram desse botão (`onb_origem`), de qualquer fase, a mais nova primeiro, com
+// filtros próprios: o escopo M1–M4 e os funis da Geral não valem aqui.
+const LENTE_ONBOARDING = 'onboarding';
+const ORIGEM_NOVO_ONBOARDING = 'novo_onboarding';
 const SEM_RESP = '__sem__';
 const SEM_ESTAGIO = '__sem__';
 
@@ -641,7 +648,10 @@ export default function PolosPainel({
             { key: 'produtos',  label: 'Produtos & Publicação' },
             { key: 'logistica', label: 'Logística' },
         ];
-        return isAdmin ? [...base, { key: 'financeiro', label: 'Performance' }] : base;
+        const comPerformance = isAdmin ? [...base, { key: 'financeiro', label: 'Performance' }] : base;
+        // Onboarding (10/12/2026): as empresas criadas pelo "+ Novo Onboarding", de qualquer
+        // fase — ver empresasOnboarding. Fica ao lado de Performance, a pedido.
+        return [...comPerformance, { key: LENTE_ONBOARDING, label: 'Onboarding' }];
     }, [isAdmin]);
     const [lente, setLente] = useState('geral');
     // Escopo M1–M4 ligado por padrão (persistido enquanto a aba viver). Ver FASES_ESCOPO.
@@ -773,6 +783,9 @@ export default function PolosPainel({
             reuniao_onboarding:  { key: 'reuniao_onboarding', label: 'Reunião onboarding', accessor: (e) => e.reuniao_onboarding },
             data_solicitacao:    { key: 'data_solicitacao', label: 'Data solicitação', type: 'date', accessor: (e) => e.data_solicitacao, format: (v) => (v === VAZIO ? '(Vazios)' : fmtDataBR(v)) },
             data_cadastro:       { key: 'data_cadastro', label: 'Cadastro', type: 'date', sortable: true, accessor: (e) => e.data_cadastro, format: (v) => (v === VAZIO ? '(Sem data)' : fmtDataBR(v)) },
+            // Lente Onboarding: dia em que a ficha nasceu pelo "+ Novo Onboarding" (pode ser
+            // depois do Cadastro, quando o botão vinculou uma empresa que já existia).
+            onb_criado_em:       { key: 'onb_criado_em', label: 'Criado em', type: 'date', sortable: true, dica: 'Dia em que o onboarding foi criado pelo botão Novo Onboarding', accessor: (e) => e.onb_criado_em, format: (v) => (v === VAZIO ? '(Sem data)' : fmtDataBR(v)) },
             listagem:            { key: 'listagem', label: 'Listagem', accessor: (e) => e.listagem },
             publicacao:          { key: 'publicacao', label: 'Publicação', accessor: (e) => e.publicacao },
             // TKT-0048: total de anúncios ativos lido no Mercado Livre (não na Adman), 08:40.
@@ -857,20 +870,37 @@ export default function PolosPainel({
     );
     const nForaDoEscopo = empresas.length - empresasEscopo.length;
 
+    // Lente Onboarding: só as criadas pelo "+ Novo Onboarding", de QUALQUER fase (o escopo
+    // M1–M4 não vale aqui), da ficha mais nova para a mais antiga — impl_id cresce com a criação.
+    const empresasOnboarding = useMemo(
+        () => empresas
+            .filter((e) => e.onb_origem === ORIGEM_NOVO_ONBOARDING)
+            .sort((a, b) => (b.impl_id ?? 0) - (a.impl_id ?? 0)),
+        [empresas],
+    );
+    const naLenteOnboarding = lente === LENTE_ONBOARDING;
+    const baseDaLente = naLenteOnboarding ? empresasOnboarding : empresasEscopo;
+
     // A grade filtra pela busca DIFERIDA: digitar atualiza o campo na hora (prioridade alta)
     // e a varredura das ~180 linhas roda em prioridade baixa, interrompível a cada tecla.
     // Sem isso cada caractere segurava a thread principal até a grade inteira redesenhar.
     const buscaDiferida = useDeferredValue(busca);
-    const af = useAutoFilter(empresasEscopo, COLUNAS, { search: buscaDiferida, matchSearch: matchBusca, storageKey: 'polos-painel-af', visibleKeys: colsVisiveis });
+    // Dois motores de filtro: o das lentes de operação (escopo M1–M4) e o da lente Onboarding,
+    // com funis próprios. Um "Fase = M2" ligado na Geral não pode esconder a empresa recém-criada.
+    const afEscopo = useAutoFilter(empresasEscopo, COLUNAS, { search: buscaDiferida, matchSearch: matchBusca, storageKey: 'polos-painel-af', visibleKeys: colsVisiveis });
+    const afOnboarding = useAutoFilter(empresasOnboarding, COLUNAS, { search: buscaDiferida, matchSearch: matchBusca, storageKey: 'polos-painel-af-onboarding', visibleKeys: colsVisiveis });
+    const af = naLenteOnboarding ? afOnboarding : afEscopo;
     const filtradas = af.filtered;
 
     // Indicador acionável → filtra + navega p/ a lente da coluna (ou limpa, se já isolado).
+    // Na lente Onboarding fica nela: os indicadores dela são colunas dela, e o filtro vale
+    // para o motor dela.
     const irPara = useCallback((col, value) => {
         if (af.isOnly(col, value)) { af.clearColumn(col); return; }
         const alvoLente = COL_LENTE[col];
-        if (alvoLente) setLente(alvoLente);
+        if (alvoLente && !naLenteOnboarding) setLente(alvoLente);
         af.setOnly(col, value);
-    }, [af]);
+    }, [af, naLenteOnboarding]);
 
     // ── Seleção em massa ──
     // A seleção guarda ids (persiste entre lentes/filtros), mas o ALVO efetivo de qualquer
@@ -1300,8 +1330,10 @@ export default function PolosPainel({
                     <div>
                         <h1 className="text-white font-display font-extrabold text-2xl tracking-tight">Painel Polos</h1>
                         <p className="text-white/40 text-sm mt-0.5">
-                            Filtre, edite inline e siga — sem abrir ficha. {empresasEscopo.length} empresas Polos
-                            {soEscopo ? ' em operação (M1–M4)' : ' (todas as fases)'}.
+                            Filtre, edite inline e siga — sem abrir ficha.{' '}
+                            {naLenteOnboarding
+                                ? `${empresasOnboarding.length} empresas criadas pelo Novo Onboarding (todas as fases).`
+                                : `${empresasEscopo.length} empresas Polos${soEscopo ? ' em operação (M1–M4)' : ' (todas as fases)'}.`}
                         </p>
                     </div>
                     <div className="flex flex-col items-end gap-1.5">
@@ -1339,7 +1371,8 @@ export default function PolosPainel({
                     </div>
                 </div>
 
-                {novaImpl && <NovaImplModal onClose={() => setNovaImpl(false)} />}
+                {/* Depois de criar, abre a lente Onboarding: é onde a empresa nova (M0) aparece. */}
+                {novaImpl && <NovaImplModal onClose={() => setNovaImpl(false)} onCriada={() => setLente(LENTE_ONBOARDING)} />}
 
                 {/* ── Cockpit financeiro (admin) — recolhido por padrão; oculto na tela cheia ── */}
                 {isAdmin && !telaCheia && (
@@ -1479,9 +1512,17 @@ export default function PolosPainel({
                         <input type="text" value={busca} onChange={(ev) => setBusca(ev.target.value)} placeholder="Buscar empresa, cust_id ou e-mail…"
                             className="w-64 rounded-lg border border-white/[0.08] bg-white/[0.03] pl-8 pr-3 py-1.5 text-[12px] text-white/90 outline-none focus:border-ecf-yellow/40" />
                     </div>
+                    {/* Na lente Onboarding o escopo M1–M4 não vale: a empresa nova nasce em M0. O
+                        botão some e o escopo das outras lentes continua como estava. */}
+                    {naLenteOnboarding ? (
+                        <span title="A lente Onboarding mostra as empresas criadas pelo botão Novo Onboarding em qualquer fase. O filtro Só M1–M4 das outras lentes continua ligado."
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.1] bg-white/[0.03] px-2.5 py-1.5 text-[12px] font-semibold text-white/50 shrink-0">
+                            <Filter size={12} /> Todas as fases
+                        </span>
+                    ) : (
                     <button type="button" onClick={() => setSoEscopo((v) => !v)}
                         title={soEscopo
-                            ? `Mostrando só M1–M4. ${nForaDoEscopo} empresa(s) fora do escopo (Churn, Desistência, Protocolo Churn, Encerrado, Acompanhamento, Aceite no Projeto, M0, Fechamento, sem fase) estão ocultas — clique para incluir.`
+                            ? `Mostrando só M1–M4. ${nForaDoEscopo} empresa(s) fora do escopo (Churn, Desistência, Protocolo Churn, Encerrado, Acompanhamento, Aceite no Projeto, M0, Fechamento, sem fase) estão ocultas — clique para incluir. As criadas pelo Novo Onboarding ficam na lente Onboarding.`
                             : 'Mostrando todas as fases, inclusive Churn/Encerrado — clique para voltar ao escopo M1–M4.'}
                         className={cn('inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[12px] font-semibold transition shrink-0',
                             soEscopo ? 'border-ecf-yellow/30 bg-ecf-yellow/[0.08] text-ecf-yellow hover:bg-ecf-yellow/15'
@@ -1489,7 +1530,8 @@ export default function PolosPainel({
                         <Filter size={12} /> {soEscopo ? 'Só M1–M4' : 'Todas as fases'}
                         {soEscopo && nForaDoEscopo > 0 && <span className="text-white/40 tabular-nums">(+{nForaDoEscopo})</span>}
                     </button>
-                    <span className="text-white/30 text-[12px] tabular-nums shrink-0">{filtradas.length}/{empresasEscopo.length}</span>
+                    )}
+                    <span className="text-white/30 text-[12px] tabular-nums shrink-0">{filtradas.length}/{baseDaLente.length}</span>
                 </div>
                 )}
 
@@ -1622,7 +1664,9 @@ export default function PolosPainel({
                         <tbody>
                             {filtradas.length === 0 && (
                                 <tr><td colSpan={13} className="px-4 py-12 text-center text-sm text-white/20">
-                                    {empresasEscopo.length === 0 ? (empresas.length === 0 ? 'Nenhuma empresa Polos cadastrada.' : 'Nenhuma empresa em M1–M4. Use "Todas as fases" para ver as demais.') : (
+                                    {baseDaLente.length === 0 ? (naLenteOnboarding
+                                        ? 'Nenhuma empresa criada pelo Novo Onboarding ainda.'
+                                        : (empresas.length === 0 ? 'Nenhuma empresa Polos cadastrada.' : 'Nenhuma empresa em M1–M4. Use "Todas as fases" para ver as demais.')) : (
                                         <div className="inline-flex flex-col items-center gap-2">
                                             <span>Nenhuma empresa neste filtro.</span>
                                             {af.activeCount > 0 && (
@@ -1806,6 +1850,9 @@ const COLS_POR_LENTE = {
     // 'produtos_perfil' vive aqui, ao lado do ME1: é a resposta do cliente que decide o ME1.
     logistica:  ['contextos_logistica', 'me1', 'integracao_me1', 'integradora', 'produtos_perfil', 'places', 'erp'],
     financeiro: ['fin_faturamento', 'fin_meta', 'fin_pct', 'fin_ads', 'fin_status'],
+    // Lente Onboarding: o caminho da empresa nova — quando nasceu, fase, quem cuida, quanto do
+    // formulário o cliente fez, se o link foi enviado e se ele já conectou o Mercado Livre.
+    onboarding: ['onb_criado_em', 'fase', 'polo', 'responsavel', 'onboarding', 'envio', 'ml_vinculo', 'acesso_colaborador', 'reuniao_onboarding', '__acoes__'],
 };
 
 // Linhas mostradas enquanto se edita as colunas. O corpo inteiro re-renderizando a cada
@@ -2136,6 +2183,17 @@ const LinhaPainel = memo(function LinhaPainel({ e, selecionada, onToggleSel, len
             <td className={td}>
                 <div className="flex items-center gap-1.5 whitespace-nowrap min-w-[112px]">
                     <span className="text-white/60 text-[12px] tabular-nums">{e.data_cadastro ? fmtDataBR(e.data_cadastro) : '—'}</span>
+                    {e.novo && (
+                        <span className="rounded-full border border-emerald-400/30 bg-emerald-500/[0.12] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-emerald-300">novo</span>
+                    )}
+                </div>
+            </td>
+        ),
+        // Lente Onboarding: dia em que a ficha nasceu pelo "+ Novo Onboarding". Só leitura.
+        onb_criado_em: (
+            <td className={td}>
+                <div className="flex items-center gap-1.5 whitespace-nowrap min-w-[112px]">
+                    <span className="text-white/60 text-[12px] tabular-nums">{e.onb_criado_em ? fmtDataBR(e.onb_criado_em) : '—'}</span>
                     {e.novo && (
                         <span className="rounded-full border border-emerald-400/30 bg-emerald-500/[0.12] px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-emerald-300">novo</span>
                     )}

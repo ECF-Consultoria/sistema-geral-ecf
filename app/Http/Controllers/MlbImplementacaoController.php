@@ -564,7 +564,9 @@ class MlbImplementacaoController extends Controller
                 $msg = 'Onboarding criado com sucesso.';
             }
 
-            $impl = $this->criarImplementacaoPolo($empresa);
+            // A origem leva a empresa para a lente "Onboarding" do Painel Polos — sem ela, a
+            // empresa nova (M0) sumia atrás do filtro padrão "Só M1–M4".
+            $impl = $this->criarImplementacaoPolo($empresa, MlbImplementacao::ORIGEM_NOVO_ONBOARDING);
 
             // Preenche gmail do colaborador se vinculando empresa existente com gmail configurado
             if ($existing && !empty($empresa->gmail)) {
@@ -1237,7 +1239,7 @@ class MlbImplementacaoController extends Controller
      * @param MlbEmpresa $empresa Empresa POLO já persistida.
      * @return MlbImplementacao
      */
-    private function criarImplementacaoPolo(MlbEmpresa $empresa): MlbImplementacao
+    private function criarImplementacaoPolo(MlbEmpresa $empresa, ?string $origem = null): MlbImplementacao
     {
         $dados = MlbImplementacao::dadosPadrao();
         $p     = MlbConfiguracao::implementacaoPadroes();
@@ -1256,6 +1258,7 @@ class MlbImplementacaoController extends Controller
             'empresa_id' => $empresa->id,
             'token'      => Str::random(48),
             'dados'      => $dados,
+            'origem'     => $origem,
         ]);
     }
 }

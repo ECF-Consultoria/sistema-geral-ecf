@@ -18,7 +18,7 @@ import DistribuicaoResumo from '@/Components/DistribuicaoResumo';
  */
 
 // Rótulo da lente ativa p/ o cabeçalho "Operações · <área>".
-const LENTE_LABEL = { geral: 'Geral', acessos: 'Acessos & Setup', produtos: 'Produtos & Publicação', logistica: 'Logística', financeiro: 'Financeiro' };
+const LENTE_LABEL = { geral: 'Geral', acessos: 'Acessos & Setup', produtos: 'Produtos & Publicação', logistica: 'Logística', financeiro: 'Financeiro', onboarding: 'Onboarding' };
 
 // Config visual de cada coluna que vira donut (rótulo + ícone + label do centro).
 // Rótulos batem com as colunas da grade / com os títulos originais dos donuts de comando.
@@ -34,6 +34,7 @@ const DONUT_CFG = {
     places:             { label: 'Places',                             centro: 'empresas' },
     me1:                { label: 'ME1',                                 centro: 'empresas' },
     integradora:        { label: 'Integradora',                         centro: 'empresas' },
+    ml_vinculo:         { label: 'Vínculo ML',                          centro: 'empresas' },
 };
 
 // Donuts por lente. `principal` = indicador-resumo da área (usado na Geral).
@@ -57,6 +58,11 @@ const DONUTS_POR_LENTE = {
                 { col: 'me1',         tone: 'valor' },
                 { col: 'integradora', tone: 'valor' }],
     financeiro: [], // sem donuts — Cockpit financeiro já cobre
+    // Empresas criadas pelo "+ Novo Onboarding": em que fase estão, se o link foi enviado e se
+    // o cliente já conectou o Mercado Livre pelo link de autorização.
+    onboarding: [{ col: 'fase',       tone: 'fase' },
+                 { col: 'envio',      tone: 'envio' },
+                 { col: 'ml_vinculo', tone: 'valor' }],
 };
 
 export default function OperacoesPanel({ af, irPara, toneValor, toneFase, lente = 'geral' }) {

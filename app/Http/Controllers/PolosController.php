@@ -431,6 +431,10 @@ class PolosController extends Controller
                     // ── Onboarding / ficha (implementacao é HasOne nullable: pode não existir) ──
                     'impl_id'                  => $impl?->id,
                     'token'                    => $impl?->token,
+                    // Lente "Onboarding" (10/12/2026): lista as fichas criadas pelo botão
+                    // "+ Novo Onboarding", de qualquer fase, com o dia em que a ficha nasceu.
+                    'onb_origem'               => $impl?->origem,
+                    'onb_criado_em'            => $impl?->created_at?->format('Y-m-d'),
                     'onboarding_progresso'     => $impl?->progresso(),
                     // ── Extras p/ o modal "Ver" (mesma forma que a tela de Onboarding espera) ──
                     'progresso'                => $impl?->progresso(),
