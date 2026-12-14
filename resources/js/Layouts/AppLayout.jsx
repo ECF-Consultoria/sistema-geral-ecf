@@ -143,6 +143,9 @@ const NAV_TREE = [
             // Analista de Conta (TKT-0035): quem opera (mlb.analista_conta) e quem encaminha pela
             // fila de revisão, que acompanha o que pediu. O papel não dá o Faturamento Polos.
             { label: 'Analista de Conta', routeName: 'mlb.polos-painel.analista-conta', page: 'Polos/AnalistaConta', icon: UserCog, permission: ['mlb.analista_conta', 'mlb.faturamento_polos'] },
+            // Relatório diário (TKT-0056): previsto x feito por pessoa. Da gestão — admin ou líder,
+            // o mesmo gate do Acompanhamento do Analista de Conta (admin tem todas as permissões).
+            { label: 'Relatório diário',  routeName: 'mlb.polos-painel.relatorio-diario', page: 'Polos/RelatorioDiario', icon: CalendarCheck, permission: 'lideranca.dashboard_setor' },
         ],
     },
 

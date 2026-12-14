@@ -73,6 +73,7 @@ use App\Http\Controllers\PolosController;
 use App\Http\Controllers\PolosFilaController;
 use App\Http\Controllers\PolosPendenciaContaController;
 use App\Http\Controllers\PolosPpaController;
+use App\Http\Controllers\PolosRelatorioDiarioController;
 use App\Http\Controllers\BonusAuditoriaController;
 use App\Http\Controllers\RelatorioBonificacaoController;
 use App\Http\Controllers\PerformanceController;
@@ -1776,6 +1777,8 @@ Route::middleware(['auth', 'verified'])->prefix('mlb')->name('mlb.')->group(func
     Route::post('/polos-painel/pendencias-conta/{pendencia}/comentarios',     [PolosPendenciaContaController::class, 'comentar'])->name('polos-painel.pendencias-conta.comentar');
     Route::get('/polos-painel/pendencias-conta/{pendencia}/anexos/{anexo}',   [PolosPendenciaContaController::class, 'anexo'])->name('polos-painel.pendencias-conta.anexo');
     Route::get('/polos-painel/pendencias-conta/empresa/{empresa}',            [PolosPendenciaContaController::class, 'daEmpresa'])->name('polos-painel.pendencias-conta.empresa');
+    // Relatório diário (TKT-0056): previsto x feito por pessoa e atrasos. Gate da gestão no controller.
+    Route::get('/polos-painel/relatorio-diario', [PolosRelatorioDiarioController::class, 'index'])->name('polos-painel.relatorio-diario');
     // Edição em MASSA do Painel (JSON; mesmo gate operacional de painel()).
     Route::post('/polos-painel/bulk', [PolosController::class, 'painelBulk'])->name('polos-painel.bulk');
     // Baixar o Painel como planilha .xlsx (colunas + AutoFiltro). POST porque o front
