@@ -73,6 +73,7 @@ use App\Http\Controllers\PolosController;
 use App\Http\Controllers\PolosFilaController;
 use App\Http\Controllers\PolosPendenciaContaController;
 use App\Http\Controllers\PolosPpaController;
+use App\Http\Controllers\PolosConferenciaCpController;
 use App\Http\Controllers\PolosRelatorioDiarioController;
 use App\Http\Controllers\BonusAuditoriaController;
 use App\Http\Controllers\RelatorioBonificacaoController;
@@ -1763,6 +1764,12 @@ Route::middleware(['auth', 'verified'])->prefix('mlb')->name('mlb.')->group(func
     Route::post('/polos-painel/fila/agenda',             [PolosFilaController::class, 'salvarAgenda'])->name('polos-painel.fila.agenda.salvar');
     Route::post('/polos-painel/fila/revisoes',           [PolosFilaController::class, 'marcar'])->name('polos-painel.fila.revisoes.marcar');
     Route::delete('/polos-painel/fila/revisoes/{empresa}', [PolosFilaController::class, 'desmarcar'])->name('polos-painel.fila.revisoes.desmarcar');
+    // Conferência de CP (TKT-0056): lista do dia, agenda semanal e quem confere cada carteira.
+    Route::get('/polos-painel/conferencia-cp',                     [PolosConferenciaCpController::class, 'index'])->name('polos-painel.conferencia-cp');
+    Route::post('/polos-painel/conferencia-cp',                    [PolosConferenciaCpController::class, 'registrar'])->name('polos-painel.conferencia-cp.registrar');
+    Route::delete('/polos-painel/conferencia-cp/{empresa}',        [PolosConferenciaCpController::class, 'desfazer'])->name('polos-painel.conferencia-cp.desfazer');
+    Route::post('/polos-painel/conferencia-cp/agenda',             [PolosConferenciaCpController::class, 'salvarAgenda'])->name('polos-painel.conferencia-cp.agenda');
+    Route::post('/polos-painel/conferencia-cp/conferentes',        [PolosConferenciaCpController::class, 'salvarConferentes'])->name('polos-painel.conferencia-cp.conferentes');
     // Analista de Conta (TKT-0035): pendências encaminhadas pela fila de revisão, em paralelo à
     // carteira do responsável. Gates no controller (ver, operar, encaminhar — PendenciasContaPolos).
     Route::get('/polos-painel/analista-conta',                                [PolosPendenciaContaController::class, 'index'])->name('polos-painel.analista-conta');

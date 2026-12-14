@@ -12,6 +12,7 @@ const COR_TIPO = {
     ads:        'bg-blue-500/10 text-blue-300 border-blue-500/25',
     ppa:        'bg-violet-500/10 text-violet-300 border-violet-500/25',
     pendencia:  'bg-amber-400/10 text-amber-300 border-amber-400/25',
+    cp:         'bg-teal-500/10 text-teal-300 border-teal-500/25',
     chamado:    'bg-rose-500/10 text-rose-300 border-rose-500/25',
 };
 
@@ -179,10 +180,10 @@ export default function RelatorioDiario({ relatorio }) {
                     )}
 
                     <p className="text-[11px] leading-relaxed text-white/35">
-                        O previsto vem da agenda da Fila de revisão (a fila de cada analista no dia) e da lista do dia do Analista de Conta;
-                        o feito, das revisões marcadas e das pendências concluídas. Dias anteriores usam a agenda e a carteira de hoje.
-                        Mudanças feitas direto na Adman (orçamento, ROAS, campanha) e na Central de Promoções ainda não ficam registradas no sistema
-                        e não aparecem aqui.
+                        O previsto vem da agenda da Fila de revisão (a fila de cada analista no dia), da lista do dia do Analista de Conta
+                        e da agenda da Conferência de CP; o feito, das revisões marcadas, das pendências concluídas e das conferências
+                        registradas. Dias anteriores usam a agenda e a carteira de hoje. Mudanças feitas direto na Adman (orçamento, ROAS,
+                        campanha) ainda não ficam registradas no sistema e não aparecem aqui.
                     </p>
                 </div>
             </div>
@@ -261,7 +262,9 @@ function Pessoa({ p, tipos, aberta, onAlternar, onVerAtrasos }) {
 function LinkDoAtraso({ a }) {
     const href = a.pendencia_id
         ? route('mlb.polos-painel.analista-conta', { pendencia: a.pendencia_id })
-        : route('mlb.polos-painel.fila', a.responsavel.id ? { analista: a.responsavel.id } : {});
+        : a.fonte === 'cp'
+            ? route('mlb.polos-painel.conferencia-cp', a.responsavel.id ? { conferente: a.responsavel.id } : {})
+            : route('mlb.polos-painel.fila', a.responsavel.id ? { analista: a.responsavel.id } : {});
     return <Link href={href} className="hover:text-ecf-yellow">{a.empresa.nome}</Link>;
 }
 

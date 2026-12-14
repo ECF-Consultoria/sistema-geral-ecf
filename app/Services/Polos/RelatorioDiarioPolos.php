@@ -4,7 +4,9 @@ namespace App\Services\Polos;
 
 use App\Models\MlbEmpresa;
 use App\Models\PolosAgendaRevisao;
+use App\Models\PolosAgendaCp;
 use App\Models\PolosComentario;
+use App\Models\PolosConferenciaCp;
 use App\Models\PolosPendenciaConta;
 use App\Models\PolosPendenciaContaEvento;
 use App\Models\PolosReuniaoMes;
@@ -38,15 +40,19 @@ use Spatie\Activitylog\Models\Activity;
  *    da agenda nem do responsável. Mudou a carteira, muda o passado da tela.
  *  - **"Ficaram para trás"** = previstas não feitas no dia. Inclui as que venceram no próprio
  *    dia (atraso 0, amarelo): a tarefa segue na lista, com o atraso contando, até ser feita.
+ *  - **Conferência de CP (Benedita, Carol)**: previsto e feito da agenda semanal de
+ *    ConferenciaCpPolos, com a mesma conta da Fila; cada carteira só é cobrada a partir do dia
+ *    em que ganhou quem confere.
  *  - **O que foi feito** junta revisões, comentários, reunião do mês, ADS marcado à mão,
- *    tarefas de PPA (activity_log) e as ações nas pendências. Mudanças feitas direto na Adman
- *    (orçamento, ROAS, campanha) e na Central de Promoções não ficam registradas no sistema e
- *    por isso não aparecem.
+ *    tarefas de PPA (activity_log), as ações nas pendências e as conferências de CP. Mudanças
+ *    feitas direto na Adman (orçamento, ROAS, campanha) não ficam registradas no sistema e por
+ *    isso não aparecem.
  */
 class RelatorioDiarioPolos
 {
     public const FONTE_FILA           = 'fila';
     public const FONTE_ANALISTA_CONTA = 'analista_conta';
+    public const FONTE_CP             = 'cp';
 
     /** Tipos do "o que foi feito", na ordem da legenda. */
     public const TIPOS = [
@@ -56,6 +62,7 @@ class RelatorioDiarioPolos
         'ads'        => 'ADS',
         'ppa'        => 'PPA',
         'pendencia'  => 'Pendência',
+        'cp'         => 'CP',
         'chamado'    => 'Chamado',
     ];
 
@@ -66,7 +73,7 @@ class RelatorioDiarioPolos
 
     private const DIAS_SEMANA = [1 => 'Segunda', 2 => 'Terça', 3 => 'Quarta', 4 => 'Quinta', 5 => 'Sexta', 6 => 'Sábado', 7 => 'Domingo'];
 
-    public function __construct(private FilaRevisaoPolos $fila) {}
+    public function __construct(private FilaRevisaoPolos $fila, private ConferenciaCpPolos $cp) {}
 
     /**
      * A tela de um dia.
@@ -78,13 +85,15 @@ class RelatorioDiarioPolos
         $agora = CarbonImmutable::parse(($agora ?? now())->toDateTimeString(), self::TZ);
         $dia   = CarbonImmutable::parse($dia->toDateString(), self::TZ)->startOfDay();
 
-        [$linhasFila, $atrasosFila]         = $this->daFila($dia);
-        [$linhasConta, $atrasosConta]       = $this->doAnalistaDeConta($dia);
+        $roster = $this->fila->roster();
+        [$linhasFila, $atrasosFila]   = $this->daFila($dia, $roster);
+        [$linhasConta, $atrasosConta] = $this->doAnalistaDeConta($dia);
+        [$linhasCp, $atrasosCp]       = $this->daConferenciaCp($dia, $roster);
 
-        $pessoas = [...$linhasFila, ...$linhasConta];
+        $pessoas = [...$linhasFila, ...$linhasConta, ...$linhasCp];
         $this->distribuirFeitos($pessoas, $dia);
 
-        $atrasos = [...$atrasosFila, ...$atrasosConta];
+        $atrasos = [...$atrasosFila, ...$atrasosConta, ...$atrasosCp];
         usort($atrasos, fn (array $a, array $b) => $b['dias'] <=> $a['dias']
             ?: strcmp((string) $a['previsto_para_iso'], (string) $b['previsto_para_iso'])
             ?: strcasecmp($a['empresa']['nome'], $b['empresa']['nome']));
@@ -113,9 +122,9 @@ class RelatorioDiarioPolos
      *
      * @return array{0: list<array>, 1: list<array>}
      */
-    private function daFila(CarbonImmutable $dia): array
+    private function daFila(CarbonImmutable $dia, Collection $roster): array
     {
-        $roster = $this->fila->roster()->filter(fn (MlbEmpresa $e) => FilaRevisaoPolos::responsavelId($e) !== null);
+        $roster = $roster->filter(fn (MlbEmpresa $e) => FilaRevisaoPolos::responsavelId($e) !== null);
         if ($roster->isEmpty()) {
             return [[], []];
         }
@@ -311,12 +320,87 @@ class RelatorioDiarioPolos
         ];
     }
 
+    // ═══ Conferência de CP ═══
+
+    /**
+     * Uma linha por quem confere CP e o que ficou para trás de cada um. A carteira só entra a
+     * partir do dia em que ganhou quem confere (antes disso não havia o que cobrar).
+     *
+     * @return array{0: list<array>, 1: list<array>}
+     */
+    private function daConferenciaCp(CarbonImmutable $dia, Collection $roster): array
+    {
+        $iso         = $dia->toDateString();
+        $atribuicoes = array_filter(ConferenciaCpPolos::atribuicoes(), fn (array $a) => $a['desde'] <= $iso);
+        if ($atribuicoes === []) {
+            return [[], []];
+        }
+
+        $empresas = $roster->filter(fn (MlbEmpresa $e) => ConferenciaCpPolos::conferenteDe($e, $atribuicoes) !== null);
+        $ids      = $empresas->pluck('id')->all();
+        $agenda   = PolosAgendaCp::whereIn('mlb_empresa_id', $ids)->get()->keyBy('mlb_empresa_id');
+        $ultimas  = $this->cp->ultimasAntesDe($ids, $iso);
+        $doDia    = PolosConferenciaCp::whereIn('mlb_empresa_id', $ids)->whereDate('data', $iso)->pluck('id', 'mlb_empresa_id');
+        $nomes    = User::whereIn('id', array_column($atribuicoes, 'conferente'))->pluck('name', 'id');
+        $donos    = collect($this->fila->analistas())->pluck('nome', 'id');
+        $fimDeSemana = ConferenciaCpPolos::diaDaSemana($dia) === null;
+
+        $linhas  = [];
+        $atrasos = [];
+        foreach ($atribuicoes as $dono => $a) {
+            $uid = $a['conferente'];
+            $linhas[$uid] ??= $this->linha($uid, $nomes[$uid] ?? "Usuário {$uid}", self::FONTE_CP, 'Conferência de CP');
+            $linhas[$uid]['donos'][] = $donos[$dono] ?? "Usuário {$dono}";
+        }
+
+        foreach ($empresas as $e) {
+            $uid = ConferenciaCpPolos::conferenteDe($e, $atribuicoes);
+            $linhas[$uid]['carteira'] = ($linhas[$uid]['carteira'] ?? 0) + 1;
+
+            if (isset($doDia[$e->id])) {
+                $linhas[$uid]['previstas']++;
+                $linhas[$uid]['feitas']++;
+                continue;
+            }
+            if ($fimDeSemana) {
+                continue;
+            }
+
+            $a   = $agenda[$e->id] ?? null;
+            $sit = $this->cp->situacao($a ? (int) $a->dia_semana : null, $dia, ($ultimas[$e->id] ?? null)?->data?->toDateString(), $a?->updated_at?->toDateString());
+            if ($sit === null) {
+                continue;
+            }
+
+            $linhas[$uid]['previstas']++;
+            $linhas[$uid]['para_tras']++;
+            $previstoPara = match ($sit['situacao']) {
+                FilaRevisaoPolos::SITUACAO_ATRASADA => $dia->subDays((int) $sit['dias_atraso']),
+                FilaRevisaoPolos::SITUACAO_AGENDA   => $dia,
+                default                             => null,
+            };
+            $atrasos[] = $this->atraso($e, $linhas[$uid], $sit['situacao'] === FilaRevisaoPolos::SITUACAO_SEM_AGENDA
+                ? 'Conferência de CP (sem dia na agenda)' : 'Conferência de CP', null, $previstoPara, $dia);
+        }
+
+        foreach ($linhas as &$l) {
+            $l['descricao'] = 'Conferência de CP · carteira de ' . implode(' e ', $l['donos']);
+            unset($l['donos']);
+        }
+        unset($l);
+
+        $linhas = array_values($linhas);
+        usort($linhas, fn ($a, $b) => strcasecmp($a['nome'], $b['nome']));
+
+        return [$linhas, $atrasos];
+    }
+
     // ═══ O que foi feito ═══
 
     /**
      * Junta o que cada pessoa das linhas fez no dia e põe na linha certa: as ações nas
-     * pendências vão para a linha do Analista de Conta da pessoa; o resto, para a primeira
-     * linha dela (a da fila, quando há as duas).
+     * pendências vão para a linha do Analista de Conta da pessoa, as conferências de CP para a
+     * linha de CP; o resto, para a primeira linha dela (a da fila, quando há mais de uma).
      *
      * @param  list<array>  $pessoas
      */
@@ -329,21 +413,22 @@ class RelatorioDiarioPolos
 
         $porUsuario = $this->feitosDoDia($ids, $dia);
 
-        $primeira = [];
-        $daConta  = [];
+        // Tipo do item → a linha da fonte dele, quando a pessoa tem essa linha.
+        $fonteDoTipo = ['pendencia' => self::FONTE_ANALISTA_CONTA, 'cp' => self::FONTE_CP];
+        $primeira    = [];
+        $daFonte     = [];
         foreach ($pessoas as $i => $p) {
             if ($p['id'] === null) {
                 continue;
             }
             $primeira[$p['id']] ??= $i;
-            if ($p['fonte'] === self::FONTE_ANALISTA_CONTA) {
-                $daConta[$p['id']] = $i;
-            }
+            $daFonte[$p['fonte']][$p['id']] ??= $i;
         }
 
         foreach ($porUsuario as $uid => $itens) {
             foreach ($itens as $item) {
-                $i = in_array($item['tipo'], ['pendencia'], true) && isset($daConta[$uid]) ? $daConta[$uid] : ($primeira[$uid] ?? null);
+                $fonte = $fonteDoTipo[$item['tipo']] ?? null;
+                $i     = $fonte !== null && isset($daFonte[$fonte][$uid]) ? $daFonte[$fonte][$uid] : ($primeira[$uid] ?? null);
                 if ($i !== null) {
                     $pessoas[$i]['feito'][] = $item;
                 }
@@ -416,6 +501,13 @@ class RelatorioDiarioPolos
             });
 
         $this->ppaDoDia($ids, $inicio, $fim, $add);
+
+        // Conferências de CP do dia.
+        PolosConferenciaCp::with('empresa:id,nome')->whereIn('user_id', $ids)->whereDate('data', $dia->toDateString())->get()
+            ->each(fn (PolosConferenciaCp $c) => $add((int) $c->user_id, $c->conferido_em, 'cp', $c->empresa,
+                ($c->em_cp ? 'Conferiu: está na Central de Promoções' : 'Conferiu: não está na Central de Promoções')
+                . ($c->ficha_atualizada ? ' (a ficha passou para "Sim")' : '')
+                . ($c->texto ? ". {$c->texto}" : '.')));
 
         // Pendências do Analista de Conta: encaminhar (chamado) e o trabalho nelas.
         PolosPendenciaContaEvento::with('pendencia.empresa:id,nome')
