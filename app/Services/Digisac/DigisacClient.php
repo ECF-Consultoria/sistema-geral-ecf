@@ -16,6 +16,7 @@ use RuntimeException;
  *  - GET  /api/v1/contacts/{id} (include groups)   — em quais grupos um contato está
  *  - POST /api/v1/contacts/{grupo}/add-members     — adiciona participantes ({contactId|null, number})
  *  - POST /api/v1/contacts/{grupo}/remove-members  — remove participantes (contactIds)
+ *  - GET  /api/v1/tickets, /users, /departments    — a fila do WhatsApp dos Polos no Relatório diário (TKT-0057), só leitura
  *
  * A rota antiga GET /api/v1/whatsapp/groups/service/{id} responde 404 ("Route not found")
  * na conta da ECF (conferido em 04/12/2026); os grupos vêm de /contacts com isGroup = true.
@@ -187,6 +188,88 @@ class DigisacClient
         return $this->alterarMembros('remove-members', $grupoId, array_values($contactIds));
     }
 
+    /**
+     * Atendimentos (tickets) que o contato abriu numa conexão, num intervalo de abertura (UTC),
+     * com o contato e as transferências — quem assumiu, passou ou encerrou, e quando (TKT-0057).
+     *
+     * O ticket da Digisac não tem serviceId: o filtro da conexão vai no contato (include com
+     * where e required). `origin = automatic` = aberto por mensagem do contato (o "manual" é o
+     * atendente puxando a conversa). Paginado em 100.
+     *
+     * @return list<array<string, mixed>>
+     */
+    public function ticketsDaConexao(string $serviceId, string $abertosDesdeUtc, string $abertosAteUtc): array
+    {
+        if (trim($serviceId) === '') {
+            throw new RuntimeException('[Digisac] serviceId obrigatorio para listar tickets');
+        }
+
+        $tickets = [];
+        for ($pagina = 1, $ultima = 1; $pagina <= $ultima && $pagina <= 50; $pagina++) {
+            $json = $this->chamar('GET', '/tickets', ['query' => json_encode([
+                'where'   => ['origin' => 'automatic', 'createdAt' => ['$gte' => $abertosDesdeUtc, '$lt' => $abertosAteUtc]],
+                'include' => [
+                    ['model' => 'contact', 'attributes' => ['id', 'name', 'serviceId', 'isGroup'], 'where' => ['serviceId' => $serviceId], 'required' => true],
+                    ['model' => 'ticketTransfers', 'attributes' => ['id', 'action', 'createdAt', 'byUserId', 'toDepartmentId', 'toUserId']],
+                ],
+                'order'   => [['createdAt', 'ASC']],
+                'page'    => $pagina,
+                'perPage' => 100,
+            ])], 60);
+            $ultima = max(1, (int) ($json['lastPage'] ?? 1));
+
+            foreach ($json['data'] ?? [] as $t) {
+                if (is_array($t) && (string) ($t['id'] ?? '') !== '') {
+                    $tickets[] = $t;
+                }
+            }
+        }
+
+        return $tickets;
+    }
+
+    /**
+     * Atendentes da conta (inclusive arquivados, para nomear tickets antigos): id → nome e e-mail.
+     *
+     * @return array<string, array{nome: string, email: string}>
+     */
+    public function usuarios(): array
+    {
+        $saida = [];
+        for ($pagina = 1, $ultima = 1; $pagina <= $ultima && $pagina <= 20; $pagina++) {
+            $json = $this->chamar('GET', '/users', ['page' => $pagina, 'perPage' => 100]);
+            $ultima = max(1, (int) ($json['lastPage'] ?? 1));
+            foreach ($json['data'] ?? [] as $u) {
+                if (is_array($u) && (string) ($u['id'] ?? '') !== '') {
+                    $saida[(string) $u['id']] = [
+                        'nome'  => trim((string) ($u['name'] ?? '')),
+                        'email' => mb_strtolower(trim((string) ($u['email'] ?? ''))),
+                    ];
+                }
+            }
+        }
+
+        return $saida;
+    }
+
+    /**
+     * Departamentos (filas) da conta: id → nome.
+     *
+     * @return array<string, string>
+     */
+    public function departamentos(): array
+    {
+        $json = $this->chamar('GET', '/departments', ['perPage' => 100]);
+        $saida = [];
+        foreach ($json['data'] ?? [] as $d) {
+            if (is_array($d) && (string) ($d['id'] ?? '') !== '') {
+                $saida[(string) $d['id']] = (string) ($d['name'] ?? $d['id']);
+            }
+        }
+
+        return $saida;
+    }
+
     private function alterarMembros(string $acao, string $grupoId, array $corpo): array
     {
         if (trim($grupoId) === '' || $corpo === []) {
@@ -202,13 +285,13 @@ class DigisacClient
      * GET (query string) ou POST (JSON) na API v1. Erro HTTP ou de conexão vira
      * RuntimeException com o status e o começo do corpo.
      */
-    private function chamar(string $metodo, string $caminho, array $dados = []): array
+    private function chamar(string $metodo, string $caminho, array $dados = [], ?int $timeout = null): array
     {
         $this->guardCredentials();
         $url = $this->resolveBaseUrl() . '/api/v1' . $caminho;
 
         try {
-            $req = Http::withToken($this->resolveToken())->timeout($this->resolveTimeout())->acceptJson();
+            $req = Http::withToken($this->resolveToken())->timeout($timeout ?? $this->resolveTimeout())->acceptJson();
             $response = $metodo === 'GET' ? $req->get($url, $dados) : $req->asJson()->post($url, $dados);
         } catch (ConnectionException $e) {
             throw new RuntimeException("[Digisac] falha de conexao em {$metodo} {$caminho}: " . $e->getMessage(), 0, $e);

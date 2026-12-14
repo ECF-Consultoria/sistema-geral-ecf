@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import AppLayout from '@/Layouts/AppLayout';
 import { Head, Link, router } from '@inertiajs/react';
-import { ChevronDown, ChevronRight, Info } from 'lucide-react';
+import { ChevronDown, ChevronRight, Info, MessageCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 
 // Cor de cada tipo do "o que foi feito" — o mesmo chip da legenda e da lista.
@@ -27,18 +27,32 @@ const textoAtraso = (dias) => (dias === 0 ? 'venceu no dia' : dias === 1 ? '1 di
 // Barra da pessoa: verde a partir de 85% feito, amarela de 50%, vermelha abaixo.
 const corBarra = (pct) => (pct >= 85 ? 'bg-emerald-500' : pct >= 50 ? 'bg-ecf-yellow' : 'bg-red-500');
 
+// Espera em texto curto: "< 1 min", "9 min", "2h05".
+const fmtEspera = (seg) => {
+    if (seg === null || seg === undefined) return '—';
+    if (seg < 60) return '< 1 min';
+    if (seg < 3600) return `${Math.round(seg / 60)} min`;
+    const h = Math.floor(seg / 3600);
+    const m = Math.round((seg % 3600) / 60);
+    return m === 60 ? `${h + 1}h00` : `${h}h${String(m).padStart(2, '0')}`;
+};
+
+const ACAO_WHATSAPP = { assumiu: 'Assumiu', passou: 'Passou para', encerrou: 'Encerrou sem atender' };
+
 const iniciais = (nome) => nome.split(/\s+/).filter(Boolean).slice(0, 2).map((p) => p[0]).join('').toUpperCase() || '?';
 
 /**
  * Polos/RelatorioDiario — o relatório diário da equipe dos Polos (TKT-0056): o que cada pessoa
  * devia fazer no dia, o que fez e o que ficou para trás. Tudo vem dos registros do sistema
  * (RelatorioDiarioPolos): a agenda e a fila de revisão, a fila do Analista de Conta, os
- * comentários, a reunião do mês, o ADS marcado à mão e as tarefas de PPA.
+ * comentários, a reunião do mês, o ADS marcado à mão e as tarefas de PPA. A fila do WhatsApp dos
+ * Polos (TKT-0057) vem da Digisac em `whatsapp`, que chega depois da página (prop adiada).
  */
-export default function RelatorioDiario({ relatorio }) {
+export default function RelatorioDiario({ relatorio, whatsapp }) {
     const { dia, resumo, pessoas, atrasos, tipos } = relatorio;
     const [aba, setAba]           = useState('equipe');
     const [quem, setQuem]         = useState('todos');
+    const [quemWpp, setQuemWpp]   = useState('todos');
     const [abertas, setAbertas]   = useState(() => new Set());
     const [carregando, setCarregando] = useState(false);
 
@@ -65,6 +79,17 @@ export default function RelatorioDiario({ relatorio }) {
     const listaAtrasos = quem === 'todos' ? atrasos : atrasos.filter((a) => a.responsavel.chave === quem);
 
     const noDia = dia.hoje ? 'hoje' : 'no dia';
+
+    // A meta do WhatsApp vai na primeira linha da pessoa na aba Equipe (casada pelo e-mail).
+    const wppPorUsuario = useMemo(() => {
+        const m = new Map();
+        (whatsapp?.disponivel ? whatsapp.pessoas : []).forEach((w) => { if (w.user_id) m.set(w.user_id, w); });
+        return m;
+    }, [whatsapp]);
+    const primeiraLinha = useMemo(() => {
+        const vistos = new Set();
+        return new Set(pessoas.filter((p) => (vistos.has(p.id) ? false : (vistos.add(p.id), true))).map((p) => p.chave));
+    }, [pessoas]);
 
     return (
         <AppLayout title="Relatório diário">
@@ -119,6 +144,13 @@ export default function RelatorioDiario({ relatorio }) {
                             Atrasos e pendências
                             {atrasos.length > 0 && <span className="ml-1.5 rounded-full bg-red-500 px-1.5 text-[10.5px] font-bold tabular-nums text-white">{atrasos.length}</span>}
                         </BotaoAba>
+                        <BotaoAba ativo={aba === 'whatsapp'} onClick={() => setAba('whatsapp')}>
+                            <MessageCircle size={13} className="mr-1.5" /> WhatsApp 9918
+                            {whatsapp?.disponivel && whatsapp.resumo.esperando_acima > 0 && (
+                                <span className="ml-1.5 rounded-full bg-red-500 px-1.5 text-[10.5px] font-bold tabular-nums text-white"
+                                      title="Sellers esperando há mais de 15 minutos">{whatsapp.resumo.esperando_acima}</span>
+                            )}
+                        </BotaoAba>
                     </div>
 
                     {aba === 'equipe' ? (
@@ -126,9 +158,13 @@ export default function RelatorioDiario({ relatorio }) {
                             {pessoas.length === 0 && <Vazio>Ninguém com fila de revisão ou pendência do Analista de Conta neste dia.</Vazio>}
                             {pessoas.map((p) => (
                                 <Pessoa key={p.chave} p={p} tipos={tipos} aberta={abertas.has(p.chave)} onAlternar={() => alternar(p.chave)}
-                                        onVerAtrasos={() => { setQuem(p.chave); setAba('atrasos'); }} />
+                                        onVerAtrasos={() => { setQuem(p.chave); setAba('atrasos'); }}
+                                        wpp={primeiraLinha.has(p.chave) ? wppPorUsuario.get(p.id) : null}
+                                        onVerWhatsapp={() => { setQuemWpp(wppPorUsuario.get(p.id)?.digisac_id ?? 'todos'); setAba('whatsapp'); }} />
                             ))}
                         </div>
+                    ) : aba === 'whatsapp' ? (
+                        <FilaWhatsapp w={whatsapp} quem={quemWpp} setQuem={setQuemWpp} />
                     ) : (
                         <div className="space-y-3">
                             {porPessoa.length > 0 && (
@@ -182,8 +218,8 @@ export default function RelatorioDiario({ relatorio }) {
                     <p className="text-[11px] leading-relaxed text-white/35">
                         O previsto vem da agenda da Fila de revisão (a fila de cada analista no dia), da lista do dia do Analista de Conta
                         e da agenda da Conferência de CP; o feito, das revisões marcadas, das pendências concluídas e das conferências
-                        registradas. Dias anteriores usam a agenda e a carteira de hoje. Mudanças feitas direto na Adman (orçamento, ROAS,
-                        campanha) ainda não ficam registradas no sistema e não aparecem aqui.
+                        registradas. Dias anteriores usam a agenda e a carteira de hoje. O WhatsApp 9918 vem do Digisac. Mudanças feitas
+                        direto na Adman (orçamento, ROAS, campanha) ainda não ficam registradas no sistema e não aparecem aqui.
                     </p>
                 </div>
             </div>
@@ -191,7 +227,7 @@ export default function RelatorioDiario({ relatorio }) {
     );
 }
 
-function Pessoa({ p, tipos, aberta, onAlternar, onVerAtrasos }) {
+function Pessoa({ p, tipos, aberta, onAlternar, onVerAtrasos, wpp, onVerWhatsapp }) {
     const pct = p.previstas > 0 ? Math.round((p.feitas / p.previstas) * 100) : 0;
     const temFeito = p.feito.length > 0;
 
@@ -205,6 +241,17 @@ function Pessoa({ p, tipos, aberta, onAlternar, onVerAtrasos }) {
                     <span className="block text-[11.5px] text-white/45">
                         {p.descricao}{p.carteira ? ` · carteira de ${p.carteira}` : ''}
                     </span>
+                    {wpp && wpp.conversas > 0 && (
+                        <span role="link" tabIndex={0} onClick={(ev) => { ev.stopPropagation(); onVerWhatsapp(); }}
+                              onKeyDown={(ev) => { if (ev.key === 'Enter') { ev.stopPropagation(); onVerWhatsapp(); } }}
+                              title="Fila do WhatsApp dos Polos (9918): tempo até atender, das 7h às 16h"
+                              className={cn('mt-1 inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold',
+                                  wpp.meta_batida === false ? 'border-red-500/35 bg-red-500/10 text-red-300 hover:bg-red-500/20'
+                                      : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-300 hover:bg-emerald-500/20')}>
+                            <MessageCircle size={11} /> WhatsApp: {wpp.sellers} {wpp.sellers === 1 ? 'seller' : 'sellers'}
+                            {wpp.media_seg !== null && <> · média {fmtEspera(wpp.media_seg)} (meta 15 min)</>}
+                        </span>
+                    )}
                 </span>
                 <span className="w-48">
                     <span className="block text-[12px] text-white/50">
@@ -255,6 +302,165 @@ function Pessoa({ p, tipos, aberta, onAlternar, onVerAtrasos }) {
                 </div>
             )}
         </div>
+    );
+}
+
+/**
+ * Aba WhatsApp 9918 (TKT-0057): quem atendeu a fila "Central - Polos" do número 9918, quantos
+ * sellers, e quanto tempo o seller esperou até alguém assumir ou passar para o analista (só das
+ * 7h às 16h, de segunda a sexta), contra a meta de 15 minutos.
+ */
+function FilaWhatsapp({ w, quem, setQuem }) {
+    if (!w) {
+        return <Vazio>Lendo o Digisac…</Vazio>;
+    }
+    if (!w.disponivel) {
+        return <Aviso>{w.erro}</Aviso>;
+    }
+
+    const { resumo } = w;
+    const meta = `${w.meta_min} min`;
+    const lista = quem === 'todos' ? w.conversas : w.conversas.filter((c) => c.por_id === quem);
+
+    return (
+        <div className="space-y-4">
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                <Numero rotulo="Sellers atendidos" valor={resumo.sellers} extra={`· ${resumo.conversas} ${resumo.conversas === 1 ? 'conversa' : 'conversas'}`} />
+                <div className={cn('rounded-xl border px-4 py-3',
+                    resumo.meta_batida === false ? 'border-red-500/40 bg-red-500/[0.06]'
+                        : resumo.meta_batida ? 'border-emerald-500/35 bg-emerald-500/[0.06]' : 'border-white/[0.08] bg-white/[0.02]')}>
+                    <p className="text-[10px] font-semibold uppercase tracking-wider text-white/40">Tempo médio até atender</p>
+                    <p className="mt-1 flex items-baseline gap-2">
+                        <span className={cn('font-display text-2xl font-extrabold tabular-nums',
+                            resumo.meta_batida === false ? 'text-red-400' : resumo.meta_batida ? 'text-emerald-400' : 'text-white/90')}>
+                            {fmtEspera(resumo.media_seg)}
+                        </span>
+                        <span className="text-[12px] font-semibold text-white/45">meta {meta}</span>
+                    </p>
+                </div>
+                <Numero rotulo={`Atendidas em até ${meta}`} valor={resumo.dentro_meta}
+                        extra={resumo.na_media > 0 ? `de ${resumo.na_media} · ${resumo.pct_meta}%` : null} />
+                {w.hoje ? (
+                    <Numero rotulo="Esperando agora" valor={resumo.esperando} cor={resumo.esperando_acima > 0 ? 'text-red-400' : 'text-white/90'}
+                            extra={resumo.esperando_acima > 0 ? `· ${resumo.esperando_acima} há mais de ${meta}` : null} />
+                ) : (
+                    <Numero rotulo="Encerradas sem atender" valor={resumo.encerradas} cor={resumo.encerradas > 0 ? 'text-amber-300' : 'text-white/90'} />
+                )}
+            </div>
+
+            {w.hoje && w.esperando.length > 0 && (
+                <div className="rounded-2xl border border-red-500/25 bg-red-500/[0.04] px-4 py-3">
+                    <p className="mb-2 text-[10px] font-semibold uppercase tracking-wider text-red-300">Esperando na fila agora</p>
+                    <ul className="divide-y divide-white/[0.04]">
+                        {w.esperando.map((e) => (
+                            <li key={e.ticket} className="flex items-center gap-3 py-1.5 text-[12.5px]">
+                                <span className="w-16 shrink-0 tabular-nums text-white/45">{e.entrada}</span>
+                                <span className="min-w-0 flex-1 truncate font-semibold text-white">{e.seller}</span>
+                                <Espera seg={e.espera_seg} acima={e.acima_meta} />
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
+
+            {w.pessoas.length === 0 ? (
+                <Vazio>Ninguém atendeu a fila {w.hoje ? 'até agora' : 'neste dia'}.</Vazio>
+            ) : (
+                <div className="overflow-x-auto rounded-2xl border border-white/[0.08] bg-ecf-card">
+                    <table className="w-full text-[12.5px]">
+                        <thead>
+                            <tr className="border-b border-white/[0.06] text-left text-[10px] uppercase tracking-wider text-white/35">
+                                <th className="px-4 py-2.5 font-semibold">Quem atendeu a fila</th>
+                                <th className="px-3 py-2.5 text-right font-semibold">Sellers</th>
+                                <th className="px-3 py-2.5 font-semibold">Conversas</th>
+                                <th className="px-3 py-2.5 text-right font-semibold">Tempo médio</th>
+                                <th className="px-3 py-2.5 text-right font-semibold">Maior espera</th>
+                                <th className="px-4 py-2.5 text-right font-semibold">Em até {meta}</th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-white/[0.05]">
+                            {w.pessoas.map((p) => (
+                                <tr key={p.digisac_id || 'digisac'} className="hover:bg-white/[0.02]">
+                                    <td className="px-4 py-2.5 font-semibold text-white">{p.nome}</td>
+                                    <td className="px-3 py-2.5 text-right font-display font-extrabold tabular-nums text-white">{p.sellers}</td>
+                                    <td className="px-3 py-2.5 text-white/60">
+                                        {p.conversas > 0 && `${p.assumiu} assumiu · ${p.passou} passou`}
+                                        {p.encerradas > 0 && <span className="text-amber-300/90">{p.conversas > 0 ? ' · ' : ''}{p.encerradas} encerrou sem atender</span>}
+                                    </td>
+                                    <td className="px-3 py-2.5 text-right">
+                                        {p.media_seg !== null ? <Espera seg={p.media_seg} acima={p.meta_batida === false} /> : <span className="text-white/35">—</span>}
+                                    </td>
+                                    <td className="px-3 py-2.5 text-right tabular-nums text-white/60">{fmtEspera(p.maior_seg)}</td>
+                                    <td className="px-4 py-2.5 text-right tabular-nums text-white/60">
+                                        {p.na_media > 0 ? `${p.dentro_meta} de ${p.na_media}` : '—'}
+                                    </td>
+                                </tr>
+                            ))}
+                        </tbody>
+                    </table>
+                </div>
+            )}
+
+            {w.conversas.length > 0 && (
+                <div className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="mr-1 text-[10px] font-semibold uppercase tracking-wider text-white/35">Conversas</span>
+                        <Filtro ativo={quem === 'todos'} onClick={() => setQuem('todos')}>Todas <span className="tabular-nums opacity-70">{w.conversas.length}</span></Filtro>
+                        {w.pessoas.map((p) => (
+                            <Filtro key={p.digisac_id || 'digisac'} ativo={quem === p.digisac_id} onClick={() => setQuem(p.digisac_id)}>
+                                {p.nome} <span className="tabular-nums opacity-70">{p.conversas + p.encerradas}</span>
+                            </Filtro>
+                        ))}
+                    </div>
+                    <div className="overflow-x-auto rounded-2xl border border-white/[0.08] bg-ecf-card">
+                        <table className="w-full text-[12.5px]">
+                            <thead>
+                                <tr className="border-b border-white/[0.06] text-left text-[10px] uppercase tracking-wider text-white/35">
+                                    <th className="px-4 py-2.5 font-semibold">Chegou</th>
+                                    <th className="px-3 py-2.5 font-semibold">Seller</th>
+                                    <th className="px-3 py-2.5 font-semibold">Quem</th>
+                                    <th className="px-3 py-2.5 font-semibold">O que fez</th>
+                                    <th className="px-4 py-2.5 text-right font-semibold">Esperou</th>
+                                </tr>
+                            </thead>
+                            <tbody className="divide-y divide-white/[0.05]">
+                                {lista.map((c) => (
+                                    <tr key={c.ticket} className="hover:bg-white/[0.02]">
+                                        <td className="px-4 py-2 tabular-nums text-white/50">{c.entrada}</td>
+                                        <td className="max-w-[18rem] truncate px-3 py-2 font-semibold text-white" title={c.seller}>{c.seller}</td>
+                                        <td className="px-3 py-2 text-white/70">{c.quem}</td>
+                                        <td className={cn('px-3 py-2', c.acao === 'encerrou' ? 'text-amber-300/90' : 'text-white/60')}>
+                                            {ACAO_WHATSAPP[c.acao]}{c.para ? ` ${c.para}` : ''} <span className="tabular-nums text-white/35">às {c.hora_acao}</span>
+                                        </td>
+                                        <td className="px-4 py-2 text-right">
+                                            {c.fora
+                                                ? <span className="text-[11px] text-white/35">fora do horário</span>
+                                                : <Espera seg={c.espera_seg} acima={c.acima_meta} />}
+                                        </td>
+                                    </tr>
+                                ))}
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            )}
+
+            <p className="text-[11px] leading-relaxed text-white/35">
+                Do Digisac, conexão {w.conexao}, fila Central - Polos{w.hoje ? ` · atualizado às ${w.atualizado_em}` : ''}. A espera vai da
+                mensagem do seller até alguém assumir a conversa ou passar para o analista, e conta só o horário de trabalho
+                ({w.expediente}; feriado não é descontado). Conversa aberta e atendida fora desse horário não entra na média; a
+                encerrada sem atender também não, mas aparece contada. A resposta do analista depois de receber a conversa não entra.
+            </p>
+        </div>
+    );
+}
+
+function Espera({ seg, acima }) {
+    return (
+        <span className={cn('inline-flex rounded-full border px-2 py-0.5 text-[10.5px] font-semibold tabular-nums',
+            acima ? 'border-red-500/30 bg-red-500/15 text-red-300' : 'border-emerald-500/25 bg-emerald-500/10 text-emerald-300')}>
+            {fmtEspera(seg)}
+        </span>
     );
 }
 

@@ -42,4 +42,10 @@ return [
         'f2597b4d-c069-46af-9b8d-a4b80400dc28,12ef59bf-18d3-4595-8506-fb0946268fb0',
     ))))),
 
+    // Fila do WhatsApp dos Polos no Relatório diário (TKT-0057): a conexão "Whatsapp Polos"
+    // (número final 9918) e o departamento "Central - Polos", onde a conversa aberta pelo seller
+    // espera alguém assumir ou passar para o analista.
+    'fila_polos_conexao'      => env('DIGISAC_FILA_POLOS_CONEXAO', 'f2597b4d-c069-46af-9b8d-a4b80400dc28'),
+    'fila_polos_departamento' => env('DIGISAC_FILA_POLOS_DEPARTAMENTO', '94493c40-298f-4bb2-9ca5-8718c401993e'),
+
 ];
